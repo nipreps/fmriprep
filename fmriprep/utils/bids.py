@@ -617,6 +617,9 @@ def select_session_xfm(xfms, session):
     ...     "2",
     ... )
     'sub-01_ses-2_from-orig_to-T1w_mode-image_xfm.txt'
+    >>> select_session_xfm(["sub-01_ses-1_from-orig_to-T1w_mode-image_xfm.txt"], "2")
+    Traceback (most recent call last):
+    ValueError: No T1w realignment transform found for session 2.
 
     """
     from bids.layout import parse_file_entities
