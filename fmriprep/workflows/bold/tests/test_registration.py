@@ -161,3 +161,10 @@ def test_session_header_init_lta(tmp_path, monkeypatch):
     np.testing.assert_allclose(dst_affine, nb.load(fsnative).affine, atol=1e-4)
     # bbregister reads the subject from the LTA (subject-unknown if unset), not from --s
     assert 'subject sub-01' in fs_lta.read_text().splitlines()
+
+
+def test_fs_init_lta_requires_ras2ras(tmp_path):
+    lta = tmp_path / 'vox2vox.lta'
+    lta.write_text('type      = 0 # LINEAR_VOX_TO_VOX\n')
+    with pytest.raises(ValueError, match='RAS2RAS'):
+        _fs_init_lta(str(lta), 'sub-01')
