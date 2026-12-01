@@ -353,7 +353,7 @@ def _build_parser(**kwargs):
         default='full',
         choices=['minimal', 'resampling', 'full'],
         help="Processing level; may be 'minimal' (nothing that can be recomputed), "
-        "'resampling' (recomputable targets that aid in resampling) "
+        "'resampling' (recomputable targets that aid in resampling, including many confounds), "
         "or 'full' (all target outputs).",
     )
     g_subset.add_argument(

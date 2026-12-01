@@ -76,6 +76,10 @@ As of version 23.2.0, fMRIPrep supports three levels of derivatives:
   derivatives that enable third-party resampling, resampling BOLD series
   in the working directory as needed, but these are not saved to the output
   directory.
+  The confounds file and the confound-correlation reportlet are written at this
+  level, without the CompCor regressors (``t_comp_cor_XX``, ``a_comp_cor_XX``,
+  ``c_comp_cor_XX``, ``w_comp_cor_XX``, ``edge_comp_XX``, ``tcompcor``).
+  Carpet plots and the CompCor reportlets are produced only at ``full``.
   The ``--me-output-echos`` flag will be enabled at this level, in which
   case the individual echos will be saved to the working directory after
   slice-timing correction, head-motion correction, and susceptibility
@@ -580,6 +584,7 @@ that is unlikely to include signal related to neuronal activity, such as :abbr:`
 and :abbr:`WM (white matter)` masks.
 Signals extracted from CompCor components can be further regressed out from the fMRI data with a
 denoising procedure [Behzadi2007]_.
+CompCor columns are written only with ``--level full``.
 
 - ``a_comp_cor_XX`` - additional noise components are calculated using anatomical :abbr:`CompCor
   (Component Based Noise Correction)`;
@@ -724,8 +729,7 @@ to which tissue-specific regressors correlate with global signal.
 
     The left-hand panel shows the matrix of correlations among selected confound
     time series as a heat-map.
-    Note the zero-correlation blocks near the diagonal; these correspond to each
-    CompCor decomposition.
+    The plot covers the confounds other than CompCor components.
     The right-hand panel displays the correlation of selected confound time series
     with the mean global signal computed across the whole brain; the regressors shown
     are those with greatest correlation with the global signal.
