@@ -38,6 +38,7 @@ import nitransforms as nt
 import numpy as np
 import pandas as pd
 from nipype import logging
+from nipype.algorithms.confounds import _cosine_drift, _full_rank
 from nipype.interfaces.base import (
     BaseInterfaceInputSpec,
     File,
@@ -394,6 +395,75 @@ def _gather_confounds(
     confounds_data.to_csv(combined_out, sep='\t', index=False, na_rep='n/a')
 
     return combined_out, confounds_list
+
+
+class _CosineBasisInputSpec(BaseInterfaceInputSpec):
+    in_file = File(exists=True, mandatory=True, desc='4D BOLD series')
+    repetition_time = traits.Float(desc='TR in seconds (default: from the image header)')
+    skip_vols = traits.Int(0, usedefault=True, desc='Number of non-steady-state volumes')
+    high_pass_cutoff = traits.Float(128, usedefault=True, desc='High-pass period cutoff (s)')
+
+
+class _CosineBasisOutputSpec(TraitedSpec):
+    out_file = File(exists=True, desc='TSV of cosine regressors and dummy-scan columns')
+
+
+class CosineBasis(SimpleInterface):
+    """Write the cosine drift basis that CompCor would use to high-pass filter a series.
+
+    The output is identical to the ``pre_filter_file`` of nipype's CompCor with
+    ``pre_filter='cosine'``: ``Cosine00``... columns for the retained volumes, then
+    one ``NonSteadyStateOutlier00``... column per skipped volume.
+    """
+
+    input_spec = _CosineBasisInputSpec
+    output_spec = _CosineBasisOutputSpec
+
+    def _run_interface(self, runtime):
+        img = nb.load(self.inputs.in_file)
+        skip_vols = self.inputs.skip_vols
+
+        if isdefined(self.inputs.repetition_time):
+            tr = self.inputs.repetition_time
+        else:
+            try:
+                tr = img.header.get_zooms()[3]
+                if img.header.get_xyzt_units()[1] == 'msec':
+                    tr /= 1000
+            except (AttributeError, IndexError):
+                tr = 0
+            if tr == 0:
+                raise ValueError(
+                    'Cannot detect repetition time from image - set the repetition_time input'
+                )
+
+        n_vols = img.shape[3] - skip_vols
+        frametimes = tr * np.arange(n_vols)
+        basis = _full_rank(_cosine_drift(self.inputs.high_pass_cutoff, frametimes))[0]
+        # Drop the constant column; a single column means no cosines fit
+        basis = basis[:, :-1] if basis.shape[1] > 1 else np.array([])
+
+        ncols = basis.shape[1] if basis.size > 0 else 0
+        header = [f'Cosine{i:02d}' for i in range(ncols)]
+        if skip_vols:
+            old_basis = basis
+            basis = np.zeros((skip_vols + n_vols, ncols + skip_vols), dtype=old_basis.dtype)
+            if old_basis.size > 0:
+                basis[skip_vols:, :ncols] = old_basis
+            basis[:skip_vols, -skip_vols:] = np.eye(skip_vols)
+            header.extend(f'NonSteadyStateOutlier{i:02d}' for i in range(skip_vols))
+
+        out_file = os.path.join(runtime.cwd, 'cosine_basis.tsv')
+        np.savetxt(
+            out_file,
+            basis,
+            fmt='%.10f',
+            delimiter='\t',
+            header='\t'.join(header),
+            comments='',
+        )
+        self._results['out_file'] = out_file
+        return runtime
 
 
 class _FMRISummaryInputSpec(BaseInterfaceInputSpec):
