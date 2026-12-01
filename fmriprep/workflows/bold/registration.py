@@ -359,6 +359,9 @@ Co-registration was configured with {dof_text} degrees of freedom{reason_text}.
     select_transform = pe.Node(
         niu.Select(index=0), run_without_submitting=True, name='select_transform'
     )
+    # ConcatenateXFMs expects inputs in right-to-left affine composition, i.e., `xfm[1] @ xfm[0]`
+    # `bold2fsnative @ fsnative2t1w` maps T1w points to BOLD through fsnative,
+    # hence images from BOLD to T1w.
     merge_ltas = pe.Node(niu.Merge(2), name='merge_ltas', run_without_submitting=True)
     concat_xfm = pe.Node(ConcatenateXFMs(inverse=True), name='concat_xfm')
 
