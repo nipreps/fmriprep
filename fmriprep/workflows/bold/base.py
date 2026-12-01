@@ -285,6 +285,8 @@ configured with cubic B-spline interpolation.
             (inputnode, ds_bold_native_wf, [
                 ('motion_xfm', 'inputnode.motion_xfm'),
                 ('run2fmap_xfm', 'inputnode.run2fmap_xfm'),
+                ('fmap_coeff', 'inputnode.fmap_coeff'),
+                ('run_boldref', 'inputnode.run_boldref'),
             ]),
             (bold_native_wf, ds_bold_native_wf, [
                 ('outputnode.bold_native', 'inputnode.bold'),

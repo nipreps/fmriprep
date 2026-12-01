@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import numpy as np
 from nipype.interfaces import utility as niu
+from nipype.interfaces.io import add_traits
 from nipype.pipeline import engine as pe
 from niworkflows.interfaces.fixes import FixHeaderApplyTransforms as ApplyTransforms
 from niworkflows.utils.images import dseg_label
@@ -683,31 +684,33 @@ def init_ds_bold_native_wf(
                 'bold',
                 'bold_echos',
                 't2star',
-                # Transforms previously used to generate the outputs
+                # Derivatives previously used to generate the outputs
                 'motion_xfm',
                 'run2fmap_xfm',
+                'fmap_coeff',
+                'run_boldref',
             ]
         ),
         name='inputnode',
     )
 
-    sources = pe.Node(
-        BIDSURI(
-            numinputs=3,
-            dataset_links=config.execution.dataset_links,
-            out_dir=str(output_dir),
-        ),
-        name='sources',
-    )
-    workflow.connect([
-        (inputnode, sources, [
-            ('source_files', 'in1'),
-            ('motion_xfm', 'in2'),
-            ('run2fmap_xfm', 'in3'),
-        ]),
-    ])  # fmt:skip
+    source_inputs = [
+        ('source_files', 'in1'),
+        ('motion_xfm', 'in2'),
+        ('run2fmap_xfm', 'in3'),
+        ('fmap_coeff', 'in4'),
+        ('run_boldref', 'in5'),
+    ]
 
     if bold_output:
+        sources = pe.Node(
+            BIDSURI(
+                numinputs=len(source_inputs),
+                dataset_links=config.execution.dataset_links,
+                out_dir=str(output_dir),
+            ),
+            name='sources',
+        )
         ds_bold = pe.Node(
             DerivativesDataSink(
                 source_file=source_file,
@@ -723,6 +726,7 @@ def init_ds_bold_native_wf(
             mem_gb=DEFAULT_MEMORY_MIN_GB,
         )
         workflow.connect([
+            (inputnode, sources, source_inputs),
             (inputnode, ds_bold, [
                 ('bold', 'in_file'),
             ]),
@@ -757,26 +761,40 @@ def init_ds_bold_native_wf(
         ])  # fmt:skip
 
     if echo_output:
-        ds_bold_echos = pe.MapNode(
-            DerivativesDataSink(
-                source_file=source_file,
-                base_directory=output_dir,
-                desc='preproc',
-                compress=True,
-                SkullStripped=False,
-                TaskName=metadata.get('TaskName'),
-                **timing_parameters,
+        echo_sources = pe.MapNode(
+            BIDSURI(
+                numinputs=len(source_inputs),
+                dataset_links=config.execution.dataset_links,
+                out_dir=str(output_dir),
             ),
-            iterfield=['source_file', 'in_file', 'meta_dict'],
+            iterfield=['in1'],
+            name='echo_sources',
+        )
+        echo_sink = DerivativesDataSink(
+            source_file=source_file,
+            base_directory=output_dir,
+            desc='preproc',
+            compress=True,
+            SkullStripped=False,
+            TaskName=metadata.get('TaskName'),
+            **timing_parameters,
+        )
+        # MapNode needs the metadata trait before it can iterate over it.
+        add_traits(echo_sink.inputs, ['Sources'])
+        ds_bold_echos = pe.MapNode(
+            echo_sink,
+            iterfield=['source_file', 'in_file', 'meta_dict', 'Sources'],
             name='ds_bold_echos',
             run_without_submitting=True,
             mem_gb=DEFAULT_MEMORY_MIN_GB,
         )
         ds_bold_echos.inputs.meta_dict = [{'EchoTime': md['EchoTime']} for md in all_metadata]
         workflow.connect([
+            (inputnode, echo_sources, source_inputs),
             (inputnode, ds_bold_echos, [
                 ('bold_echos', 'in_file'),
             ]),
+            (echo_sources, ds_bold_echos, [('out', 'Sources')]),
         ])  # fmt:skip
 
     return workflow
