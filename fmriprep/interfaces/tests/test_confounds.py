@@ -210,3 +210,66 @@ def test_CosineBasis_matches_tcompcor(tmp_path, n_vols, skip_vols, tr_source):
     ).run()
 
     assert Path(cos.outputs.out_file).read_text() == Path(tcc.outputs.pre_filter_file).read_text()
+
+
+def test_MergeConfounds(tmp_path):
+    pd.DataFrame({'a': [1.0, 2.0, 3.0]}).to_csv(tmp_path / 'a.tsv', sep='\t', index=False)
+    pd.DataFrame({'b': [4.0, np.nan, 6.0]}).to_csv(
+        tmp_path / 'b.tsv', sep='\t', index=False, na_rep='n/a'
+    )
+
+    res = pe.Node(
+        confounds.MergeConfounds(
+            numinputs=2,
+            in1=str(tmp_path / 'a.tsv'),
+            in2=str(tmp_path / 'b.tsv'),
+            metadata1={'a': {'Method': 'A'}},
+            metadata2={'b': {'Method': 'B'}},
+        ),
+        name='merge',
+        base_dir=str(tmp_path),
+    ).run()
+
+    merged = pd.read_csv(res.outputs.out_file, sep='\t')
+    assert list(merged.columns) == ['a', 'b']
+    assert merged['a'].tolist() == [1.0, 2.0, 3.0]
+    assert merged['b'].isna().tolist() == [False, True, False]
+    assert 'n/a' in Path(res.outputs.out_file).read_text()
+    assert res.outputs.out_metadata == {'a': {'Method': 'A'}, 'b': {'Method': 'B'}}
+
+
+def test_MergeConfounds_row_mismatch(tmp_path):
+    pd.DataFrame({'a': [1.0, 2.0, 3.0]}).to_csv(tmp_path / 'a.tsv', sep='\t', index=False)
+    pd.DataFrame({'b': [4.0, 5.0]}).to_csv(tmp_path / 'b.tsv', sep='\t', index=False)
+
+    merge = confounds.MergeConfounds(
+        numinputs=2, in1=str(tmp_path / 'a.tsv'), in2=str(tmp_path / 'b.tsv')
+    )
+    with pytest.raises(ValueError, match='rows'):
+        merge.run(cwd=str(tmp_path))
+
+
+def test_MergeConfounds_duplicate_column(tmp_path):
+    pd.DataFrame({'a': [1.0, 2.0, 3.0]}).to_csv(tmp_path / 'a.tsv', sep='\t', index=False)
+    pd.DataFrame({'a': [4.0, 5.0, 6.0]}).to_csv(tmp_path / 'b.tsv', sep='\t', index=False)
+
+    merge = confounds.MergeConfounds(
+        numinputs=2, in1=str(tmp_path / 'a.tsv'), in2=str(tmp_path / 'b.tsv')
+    )
+    with pytest.raises(ValueError, match='Repeated confounds columns'):
+        merge.run(cwd=str(tmp_path))
+
+
+def test_MergeConfounds_duplicate_metadata(tmp_path):
+    pd.DataFrame({'a': [1.0, 2.0, 3.0]}).to_csv(tmp_path / 'a.tsv', sep='\t', index=False)
+    pd.DataFrame({'b': [4.0, 5.0, 6.0]}).to_csv(tmp_path / 'b.tsv', sep='\t', index=False)
+
+    merge = confounds.MergeConfounds(
+        numinputs=2,
+        in1=str(tmp_path / 'a.tsv'),
+        in2=str(tmp_path / 'b.tsv'),
+        metadata1={'a': {'Method': 'A'}},
+        metadata2={'a': {'Method': 'B'}},
+    )
+    with pytest.raises(ValueError, match='Repeated confounds metadata'):
+        merge.run(cwd=str(tmp_path))
