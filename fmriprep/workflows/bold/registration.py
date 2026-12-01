@@ -369,10 +369,10 @@ Co-registration was configured with {dof_text} degrees of freedom{reason_text}.
     merge_meta = pe.Node(DictMerge(), run_without_submitting=True, name='merge_meta')
 
     workflow.connect([
-        (inputnode, merge_ltas, [('fsnative2t1w_xfm', 'in2')]),
+        (inputnode, merge_ltas, [('fsnative2t1w_xfm', 'in1')]),
         # Wire up the co-registration alternatives
         (transforms, select_transform, [('out', 'inlist')]),
-        (select_transform, merge_ltas, [('out', 'in1')]),
+        (select_transform, merge_ltas, [('out', 'in2')]),
         (merge_ltas, concat_xfm, [('out', 'in_xfms')]),
         (concat_xfm, outputnode, [('out_xfm', 'itk_bold_to_t1')]),
         (concat_xfm, outputnode, [('out_inv', 'itk_t1_to_bold')]),

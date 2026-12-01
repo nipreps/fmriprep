@@ -393,14 +393,14 @@ def init_bold_template_coreg_wf(
         node.run_without_submitting = True
 
     merge_run2anat = pe.MapNode(
-        niu.Merge(2), iterfield=['in1'], name='merge_run2anat', run_without_submitting=True
+        niu.Merge(2), iterfield=['in2'], name='merge_run2anat', run_without_submitting=True
     )
     run2anat_xfms = pe.MapNode(ConcatenateXFMs(), iterfield=['in_xfms'], name='run2anat_xfms')
 
     workflow.connect([
         # Create run2anat transforms
-        (template_buffer, merge_run2anat, [('run2template_xfms', 'in1')]),
-        (reg_buffer, merge_run2anat, [('template2anat_xfm', 'in2')]),
+        (reg_buffer, merge_run2anat, [('template2anat_xfm', 'in1')]),
+        (template_buffer, merge_run2anat, [('run2template_xfms', 'in2')]),
         (merge_run2anat, run2anat_xfms, [('out', 'in_xfms')]),
         # Broadcast single values to per-run lists
         (template_buffer, expand_boldref, [('boldref', 'value')]),
