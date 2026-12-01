@@ -41,6 +41,7 @@ from nipype import logging
 from nipype.algorithms.confounds import _cosine_drift, _full_rank
 from nipype.interfaces.base import (
     BaseInterfaceInputSpec,
+    DynamicTraitedSpec,
     File,
     InputMultiObject,
     OutputMultiObject,
@@ -49,6 +50,7 @@ from nipype.interfaces.base import (
     isdefined,
     traits,
 )
+from nipype.interfaces.io import add_traits
 from nipype.utils.filemanip import fname_presuffix
 from nireports.reportlets.modality.func import fMRIPlot
 from niworkflows.interfaces.confounds import (
@@ -463,6 +465,68 @@ class CosineBasis(SimpleInterface):
             comments='',
         )
         self._results['out_file'] = out_file
+        return runtime
+
+
+class _MergeConfoundsOutputSpec(TraitedSpec):
+    out_file = File(exists=True, desc='TSV with the columns of all inputs, left to right')
+    out_metadata = traits.Dict(desc='Metadata of all inputs, merged')
+
+
+class MergeConfounds(SimpleInterface):
+    """Concatenate confounds TSV files column-wise, and merge their metadata.
+
+    Like :class:`~nipype.interfaces.utility.Merge`, the inputs are numbered:
+    ``in1`` to ``in<numinputs>`` are TSV files and ``metadata1`` to
+    ``metadata<numinputs>`` are the corresponding metadata dictionaries.
+    Undefined inputs are skipped.
+
+    Raises :exc:`ValueError` if no TSV file is defined,
+    if the files have different numbers of rows,
+    if a column name appears more than once,
+    or if a metadata key appears in more than one dictionary.
+    """
+
+    input_spec = DynamicTraitedSpec
+    output_spec = _MergeConfoundsOutputSpec
+
+    def __init__(self, numinputs=0, **inputs):
+        super().__init__()
+        self._numinputs = numinputs
+        names = [f'{prefix}{i + 1}' for prefix in ('in', 'metadata') for i in range(numinputs)]
+        add_traits(self.inputs, names)
+        self.inputs.trait_set(**inputs)
+
+    def _run_interface(self, runtime):
+        files = [getattr(self.inputs, f'in{i + 1}') for i in range(self._numinputs)]
+        files = [f for f in files if isdefined(f)]
+        if not files:
+            raise ValueError('No confounds files to merge')
+
+        tables = [pd.read_csv(f, sep='\t') for f in files]
+        if len({len(table) for table in tables}) > 1:
+            raise ValueError(
+                f'Confounds files have different numbers of rows: {[len(t) for t in tables]}'
+            )
+        merged = pd.concat(tables, axis=1)
+        duplicated = merged.columns[merged.columns.duplicated()].unique().tolist()
+        if duplicated:
+            raise ValueError(f'Repeated confounds columns: {duplicated}')
+
+        metadata = {}
+        for i in range(self._numinputs):
+            value = getattr(self.inputs, f'metadata{i + 1}')
+            if not isdefined(value):
+                continue
+            repeated = sorted(metadata.keys() & value.keys())
+            if repeated:
+                raise ValueError(f'Repeated confounds metadata: {repeated}')
+            metadata.update(value)
+
+        out_file = os.path.join(runtime.cwd, 'confounds.tsv')
+        merged.to_csv(out_file, sep='\t', index=False, na_rep='n/a')
+        self._results['out_file'] = out_file
+        self._results['out_metadata'] = metadata
         return runtime
 
 
