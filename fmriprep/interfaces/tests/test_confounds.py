@@ -167,3 +167,46 @@ def test_AFNIMotionParams_ras(tmp_path, data_dir, axcodes):
 
     assert np.allclose(trans[0], [1.0, 2.0, 3.0])
     assert np.allclose(rot, np.r_[[np.zeros(3)], 0.05 * np.eye(3)])
+
+
+@pytest.mark.parametrize('n_vols', [20, 100])
+@pytest.mark.parametrize('skip_vols', [0, 3])
+@pytest.mark.parametrize('tr_source', ['input', 'header', 'header-msec'])
+def test_CosineBasis_matches_tcompcor(tmp_path, n_vols, skip_vols, tr_source):
+    from niworkflows.interfaces.patches import RobustTCompCor
+
+    rng = np.random.default_rng(0)
+    img = nb.Nifti1Image(rng.random((8, 8, 8, n_vols), dtype=np.float32), np.eye(4))
+    if tr_source == 'header-msec':
+        img.header.set_xyzt_units('mm', 'msec')
+        img.header['pixdim'][4] = 2000
+    else:
+        img.header.set_xyzt_units('mm', 'sec')
+        img.header['pixdim'][4] = 2
+    in_file = str(tmp_path / 'bold.nii.gz')
+    img.to_filename(in_file)
+    tr_kwargs = {'repetition_time': 2.0} if tr_source == 'input' else {}
+
+    tcc_dir = tmp_path / 'tcc'
+    tcc_dir.mkdir()
+    tcc = pe.Node(
+        RobustTCompCor(
+            realigned_file=in_file,
+            pre_filter='cosine',
+            save_pre_filter=True,
+            ignore_initial_volumes=skip_vols,
+            percentile_threshold=0.02,
+            failure_mode='NaN',
+            num_components=1,
+            **tr_kwargs,
+        ),
+        name='tcc',
+        base_dir=str(tcc_dir),
+    ).run()
+    cos = pe.Node(
+        confounds.CosineBasis(in_file=in_file, skip_vols=skip_vols, **tr_kwargs),
+        name='cos',
+        base_dir=str(tmp_path),
+    ).run()
+
+    assert Path(cos.outputs.out_file).read_text() == Path(tcc.outputs.pre_filter_file).read_text()
