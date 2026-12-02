@@ -1,3 +1,23 @@
+25.2.8 (December 02, 2026)
+==========================
+Bug-fix release in the 25.2.x series.
+
+This release includes a fix that impacts any derivatives where FreeSurfer's
+``T1.mgz`` file is not exactly in line with fMRIPrep's final preprocessed T1w image.
+This predominantly occurs in cases where multiple T1w images are merged, and then
+only when used with precomputed FreeSurfer derivatives.
+The problem exhibits as poor BOLD-to-anatomical coregistration and can be seen in
+the preprocessing reports.
+**If you only collect a single T1w image, do not use precomputed FreeSurfer derivatives,
+or your coregistration looks good, then you are not affected by this issue.**
+The impact of this problem scales with the rotations between the FreeSurfer
+``T1.mgz`` and both the preprocessed T1w image and the raw BOLD image.
+
+This bug affects all versions of fMRIPrep since 20.1.0.
+
+* FIX: bbregister transform concatenation order (#3731)
+
+
 25.2.7 (October 5, 2026)
 ========================
 Bug-fix release in the 25.2.x series.
