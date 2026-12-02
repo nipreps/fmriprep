@@ -31,7 +31,7 @@ dependencies = [
     "nitime >= 0.12",
     "nitransforms >= 25.0.1",
     "niworkflows @ git+https://github.com/nipreps/niworkflows@master",
-    "numpy >= 2.2",
+    "numpy >= 2.4",
     "packaging >= 24.2",
     "pandas >= 2.2.3",
     "psutil >= 6.1.0",
@@ -175,7 +175,7 @@ pandoc = ">=3.7"
 # Installed from conda as dependencies of conda packages; keep in sync with
 # project.dependencies so the min environment can resolve with lowest-direct
 nibabel = ">=5.3"
-numpy = ">=2.2"
+numpy = ">=2.4"
 packaging = ">=24.2"
 scipy = ">=1.15"
 matplotlib = ">=3.10"
