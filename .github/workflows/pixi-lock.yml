@@ -1,7 +1,5 @@
 name: Pixi lock
 
-# Runs PR code with a read-only token. A stale lockfile is regenerated here and
-# handed to pixi-lock-push.yml as a patch artifact, which pushes it.
 on:
   pull_request:
     paths:
@@ -19,59 +17,7 @@ jobs:
   check-lockfile:
     runs-on: ubuntu-slim
     steps:
-      - name: Checkout pull request
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: nipreps/pixi-lock-action/check@f061ec3eb4b7246894ce4e5c3e37237cb0c9f445 # 1.0.0
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
-        with:
-          pixi-version: v0.85.0
-          run-install: false
-      - name: Check lockfile
-        id: check
-        run: |
-          if pixi lock --check; then
-            echo "stale=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "stale=true" >> "$GITHUB_OUTPUT"
-          fi
-          # Leave a clean tree for datalad run to record the update
-          git checkout -- pixi.lock
-      - name: Set git identity
-        if: steps.check.outputs.stale == 'true'
-        run: |
-          git config --global user.name "nipreps[bot]"
-          git config --global user.email "bot@nipreps.org"
-      - name: Update lockfile
-        if: steps.check.outputs.stale == 'true'
-        run: >
-          pixi exec datalad run -i pixi.lock -i pyproject.toml -o pixi.lock -- pixi lock
-      - name: Export lockfile patch
-        if: steps.check.outputs.stale == 'true'
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          # datalad run makes no commit when pixi lock changes nothing, as after
-          # a transient check failure; exporting HEAD would export the PR head
-          if [[ "$(git rev-parse HEAD~1)" != "$HEAD_SHA" ]]; then
-            echo "::error file=pixi.lock::pixi lock --check failed, but pixi lock changed nothing; re-run this job."
-            exit 1
-          fi
-          mkdir -p "$RUNNER_TEMP/pixi-lock"
-          git format-patch -1 --stdout > "$RUNNER_TEMP/pixi-lock/pixi-lock.patch"
-          printf '%s\n' "$PR_NUMBER" > "$RUNNER_TEMP/pixi-lock/pr-number"
-      - name: Upload lockfile patch
-        if: steps.check.outputs.stale == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pixi-lock
-          path: ${{ runner.temp }}/pixi-lock/
-          if-no-files-found: error
-          retention-days: 1
-      - name: Fail on stale lockfile
-        if: steps.check.outputs.stale == 'true'
-        run: |
-          echo "::error file=pixi.lock::pixi.lock is out of date. The Pixi lock push workflow will commit a regenerated pixi.lock to this branch, but checks will not run on that commit; push another commit, or close and reopen the PR, to run them. Otherwise, run \`pixi lock\` and commit the result."
-          exit 1
+          bot-name: nipreps[bot]
+          bot-email: bot@nipreps.org
