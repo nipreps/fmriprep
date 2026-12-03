@@ -36,6 +36,7 @@ from copy import deepcopy
 
 import bids
 from nipost.bids import sanitize_fieldmap_id
+from nipost.epi import get_trt
 from nipype.interfaces import utility as niu
 from nipype.pipeline import engine as pe
 from niworkflows.utils.connections import listify
@@ -638,6 +639,10 @@ It is released under the [CC0]\
         filters=config.execution.get().get('bids_filters', {}).get('fmap'),
     )
 
+    _validate_bold_readout_times(
+        bold_runs, estimator_map, config.execution.layout, config.workflow.fallback_total_readout_time
+    )
+
     fmap_buffers = {
         field: pe.Node(niu.Merge(2), name=f'{field}_merge', run_without_submitting=True)
         for field in ['fmap', 'fmap_ref', 'fmap_coeff', 'fmap_mask', 'fmap_id', 'sdc_method']
@@ -1231,6 +1236,25 @@ tasks and sessions), the following preprocessing was performed.
                     ])  # fmt:skip
 
     return clean_datasinks(workflow)
+
+
+def _validate_bold_readout_times(bold_runs, estimator_map, layout, fallback):
+    """Detect missing readout times before building distortion correction workflows."""
+    for bold_file, *_ in bold_runs:
+        if not estimator_map.get(bold_file):
+            continue
+        try:
+            get_trt(
+                layout.get_metadata(bold_file),
+                bold_file,
+                use_estimate=fallback == 'estimated',
+                fallback=fallback if isinstance(fallback, float) else None,
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f'Cannot determine total readout time for {bold_file}, '
+                'which is scheduled for susceptibility distortion correction.'
+            ) from exc
 
 
 def map_fieldmap_estimation(
