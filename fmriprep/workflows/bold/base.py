@@ -381,6 +381,7 @@ configured with cubic B-spline interpolation.
             output_dir=fmriprep_dir,
             multiecho=multiecho,
             metadata=all_metadata[0],
+            anatomical_reference=True,
             name='ds_bold_t1_wf',
         )
         ds_bold_t1_wf.inputs.inputnode.space = 'T1w'
@@ -389,6 +390,7 @@ configured with cubic B-spline interpolation.
             (inputnode, ds_bold_t1_wf, [
                 ('run_mask', 'inputnode.run_mask'),
                 ('run_boldref', 'inputnode.run_boldref'),
+                ('t1w_preproc', 'inputnode.t1w_preproc'),
                 ('template2anat_xfm', 'inputnode.template2anat_xfm'),
                 ('motion_xfm', 'inputnode.motion_xfm'),
                 ('run2fmap_xfm', 'inputnode.run2fmap_xfm'),

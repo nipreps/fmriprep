@@ -789,6 +789,7 @@ def init_ds_volumes_wf(
     output_dir: str,
     multiecho: bool,
     metadata: list[dict],
+    anatomical_reference: bool = False,
     name='ds_volumes_wf',
 ) -> pe.Workflow:
     timing_parameters = prepare_timing_parameters(metadata)
@@ -805,6 +806,7 @@ def init_ds_volumes_wf(
                 't2star',  # boldref space
                 'template',  # target reference image from original transform
                 # Anatomical
+                't1w_preproc',
                 'template2anat_xfm',
                 # Template
                 'anat2std_xfm',
@@ -913,6 +915,24 @@ def init_ds_volumes_wf(
         mem_gb=DEFAULT_MEMORY_MIN_GB,
     )
     datasinks = [ds_ref, ds_mask]
+    if anatomical_reference:
+        ref_sources = pe.Node(
+            BIDSURI(
+                numinputs=4,
+                dataset_links=config.execution.dataset_links,
+                out_dir=str(output_dir),
+            ),
+            name='ref_sources',
+        )
+        workflow.connect([
+            (inputnode, ref_sources, [
+                ('run_boldref', 'in1'),
+                ('run2template_xfm', 'in2'),
+                ('template2anat_xfm', 'in3'),
+                ('t1w_preproc', 'in4'),
+            ]),
+            (ref_sources, ds_ref, [('out', 'Sources')]),
+        ])  # fmt:skip
 
     if multiecho:
         t2star_meta = {
@@ -963,6 +983,7 @@ def init_ds_volumes_wf(
         ] + [
             (sources, datasink, [('out', 'Sources')])
             for datasink in datasinks
+            if datasink is not ds_ref or not anatomical_reference
         ] + [
             (resampler, datasink, [('output_image', 'in_file')])
             for resampler, datasink in zip(resamplers, datasinks, strict=False)
