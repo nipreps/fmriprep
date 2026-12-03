@@ -16,6 +16,7 @@ Before every release, unlisted contributors will be invited again to add their n
 | Blair             | Ross W.      |  | 0000-0003-3007-1056 | Department of Psychology, Stanford University                                                                                                |
 | Camacho           | Milton       |  | 0000-0002-5379-5076 | Department of Pediadrics, University of Calgary                                                                                           |
 | Callenberg        | Keith        |  | 0000-0001-7786-9300 | Department of Psychiatry, University of Pittsburgh                                                                                           |
+| Cheng | Zuolin | @ZuolinCheng |  |  |
 | Cieslak           | Matthew      |  | 0000-0002-1931-4734 | Perelman School of Medicine, University of Pennsylvania, PA, USA                                                                             |
 | Ciric             | Rastko       |  | 0000-0001-6347-7939 | Department of Psychology, Stanford University                                                                                                |
 | Devenyi           | Grabriel A.  |  | 0000-0002-7766-1187 | Department of Psychiatry, McGill University                                                                                                  |
