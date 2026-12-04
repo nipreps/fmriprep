@@ -180,7 +180,7 @@ def test_bold_fit_hmc_method(bids_root, monkeypatch, hmc_method, node):
 
 
 @pytest.mark.parametrize('task', ['rest', 'nback'])
-@pytest.mark.parametrize('fieldmap_id', ['phasediff', None])
+@pytest.mark.parametrize('fieldmap_id', ['phasediff', 'medic', None])
 @pytest.mark.parametrize('run_stc', [True, False])
 def test_bold_native(
     bids_root: Path,
@@ -213,8 +213,17 @@ def test_bold_native(
         wf = init_bold_native_wf(
             bold_series=bold_series,
             fieldmap_id=fieldmap_id,
+            dynamic_fieldmap=fieldmap_id == 'medic',
             omp_nthreads=1,
         )
 
     flatgraph = wf._create_flat_graph()
     generate_expanded_graph(flatgraph)
+
+    if fieldmap_id == 'medic':
+        # A dynamic fieldmap is passed to the resampler as is, not reconstructed
+        assert 'boldref_fmap' not in wf.list_node_names()
+        inputnode, boldref_bold = wf.get_node('inputnode'), wf.get_node('boldref_bold')
+        assert ('fmap', 'fieldmap') in wf._graph.get_edge_data(inputnode, boldref_bold)['connect']
+    elif fieldmap_id:
+        assert 'boldref_fmap' in wf.list_node_names()

@@ -55,6 +55,7 @@ def init_bold_apply_wf(
     *,
     bold_series: list[str],
     fieldmap_id: str | None = None,
+    dynamic_fieldmap: bool = False,
     jacobian: bool = False,
     name: str = 'bold_apply_wf',
 ) -> pe.Workflow:
@@ -84,6 +85,9 @@ def init_bold_apply_wf(
     fieldmap_id
         ID of the fieldmap to use to correct this BOLD series. If :obj:`None`,
         no correction will be applied.
+    dynamic_fieldmap
+        Whether the fieldmap is a per-volume 4D field on the grid of the BOLD
+        series, rather than B-spline coefficients.
 
     Inputs
     ------
@@ -213,6 +217,7 @@ configured with cubic B-spline interpolation.
                 'cortex_mask',
                 'anat_ribbon',
                 # Fieldmap registration
+                'fmap',
                 'fmap_ref',
                 'fmap_coeff',
                 # Volumetric templates
@@ -248,12 +253,14 @@ configured with cubic B-spline interpolation.
     bold_native_wf = init_bold_native_wf(
         bold_series=bold_series,
         fieldmap_id=fieldmap_id,
+        dynamic_fieldmap=dynamic_fieldmap,
         jacobian=jacobian,
         omp_nthreads=omp_nthreads,
     )
 
     workflow.connect([
         (inputnode, bold_native_wf, [
+            ('fmap', 'inputnode.fmap'),
             ('fmap_ref', 'inputnode.fmap_ref'),
             ('fmap_coeff', 'inputnode.fmap_coeff'),
             ('run_boldref', 'inputnode.run_boldref'),
