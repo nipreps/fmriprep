@@ -652,6 +652,7 @@ It is released under the [CC0]\
     }
 
     estimator_types = {est.bids_id: est.method for est in all_estimators}
+    dynamic_estimators = {est.bids_id for est in all_estimators if est.is_dynamic}
     fmap_estimators = []
     if all_estimators:
         from fmriprep.utils.bids import collect_fmap_derivatives
@@ -1079,13 +1080,14 @@ tasks and sessions), the following preprocessing was performed.
             if fieldmap_id:
                 fmap_select = pe.Node(
                     KeySelect(
-                        fields=['fmap_ref', 'fmap_coeff', 'fmap_mask', 'sdc_method'],
+                        fields=['fmap', 'fmap_ref', 'fmap_coeff', 'fmap_mask', 'sdc_method'],
                         key=fieldmap_id,
                     ),
                     name=f'fmap_select_{bold_id}',
                     run_without_submitting=True,
                 )
                 workflow.connect([
+                    (fmap_buffers['fmap'], fmap_select, [('out', 'fmap')]),
                     (fmap_buffers['fmap_ref'], fmap_select, [('out', 'fmap_ref')]),
                     (fmap_buffers['fmap_coeff'], fmap_select, [('out', 'fmap_coeff')]),
                     (fmap_buffers['fmap_mask'], fmap_select, [('out', 'fmap_mask')]),
@@ -1155,6 +1157,7 @@ tasks and sessions), the following preprocessing was performed.
             bold_apply_wf = init_bold_apply_wf(
                 bold_series=bold_series,
                 fieldmap_id=fieldmap_id,
+                dynamic_fieldmap=fieldmap_id in dynamic_estimators,
                 jacobian=jacobian,
                 name=f'bold_apply_{bold_id}_wf',
             )
@@ -1196,6 +1199,7 @@ tasks and sessions), the following preprocessing was performed.
             if fieldmap_id:
                 workflow.connect([
                     (fmap_select, bold_apply_wf, [
+                        ('fmap', 'inputnode.fmap'),
                         ('fmap_ref', 'inputnode.fmap_ref'),
                         ('fmap_coeff', 'inputnode.fmap_coeff'),
                     ]),

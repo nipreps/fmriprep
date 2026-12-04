@@ -590,6 +590,7 @@ def init_bold_native_wf(
     *,
     bold_series: list[str],
     fieldmap_id: str | None = None,
+    dynamic_fieldmap: bool = False,
     jacobian: bool = False,
     omp_nthreads: int = 1,
     name: str = 'bold_native_wf',
@@ -622,6 +623,9 @@ def init_bold_native_wf(
     fieldmap_id
         ID of the fieldmap to use to correct this BOLD series. If :obj:`None`,
         no correction will be applied.
+    dynamic_fieldmap
+        Whether the fieldmap is a per-volume 4D field on the grid of the BOLD
+        series, rather than B-spline coefficients.
 
     Inputs
     ------
@@ -635,6 +639,8 @@ def init_bold_native_wf(
     run2fmap_xfm
         Affine transform mapping from BOLD reference space to the fieldmap
         space, if applicable.
+    fmap
+        Fieldmap in Hz, used only if ``dynamic_fieldmap``
     fmap_ref
         Fieldmap reference file
     fmap_coeff
@@ -714,6 +720,7 @@ def init_bold_native_wf(
                 'run2fmap_xfm',
                 'dummy_scans',
                 # Fieldmap fit
+                'fmap',
                 'fmap_ref',
                 'fmap_coeff',
             ],
@@ -807,7 +814,12 @@ def init_bold_native_wf(
         ]),
     ])  # fmt:skip
 
-    if fieldmap_id:
+    if fieldmap_id and dynamic_fieldmap:
+        # A dynamic fieldmap is on the grid of the BOLD series, one volume per frame,
+        # and is passed to the resampler as is.
+        boldref_bold.inputs.jacobian = jacobian
+        workflow.connect([(inputnode, boldref_bold, [('fmap', 'fieldmap')])])
+    elif fieldmap_id:
         boldref_fmap = pe.Node(ReconstructFieldmap(inverse=[True]), name='boldref_fmap', mem_gb=1)
         workflow.connect([
             (inputnode, boldref_fmap, [
