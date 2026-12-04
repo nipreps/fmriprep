@@ -635,6 +635,7 @@ It is released under the [CC0]\
         session_id=session_id,
         bold_data=bold_runs,
         ignore_fieldmaps='fieldmaps' in config.workflow.ignore,
+        ignore_medic='medic' in config.workflow.ignore,
         use_syn=config.workflow.use_syn_sdc,
         force_syn='syn-sdc' in config.workflow.force,
         filters=config.execution.get().get('bids_filters', {}).get('fmap'),
@@ -1300,6 +1301,7 @@ def map_fieldmap_estimation(
     use_syn: bool | str,
     force_syn: bool,
     filters: dict | None,
+    ignore_medic: bool = False,
 ) -> tuple[list, dict]:
     if not any((not ignore_fieldmaps, use_syn, force_syn)):
         return [], {}
@@ -1318,6 +1320,7 @@ def map_fieldmap_estimation(
         sessions=[session_id] if isinstance(session_id, str) else session_id,
         fmapless=bool(use_syn) or (ignore_fieldmaps and force_syn),
         force_fmapless=force_syn or (ignore_fieldmaps and use_syn),
+        no_medic=ignore_medic,
         bids_filters=filters,
     )
 
