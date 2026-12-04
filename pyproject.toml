@@ -38,7 +38,8 @@ dependencies = [
     "pybids >= 0.21",
     "requests >= 2.32.4",
     "scipy >= 1.15",
-    "sdcflows >= 2.17.1",
+    # MEDIC support (nipreps/sdcflows#541); switch back to a release pin once one is out
+    "sdcflows @ git+https://github.com/nipreps/sdcflows.git@3abfbfbfb96a3331de6dbc055331b1408970645f",
     "smriprep @ git+https://github.com/nipreps/smriprep@master",
     "tedana >= 26.0.0",
     "templateflow >= 25.0",
@@ -46,7 +47,8 @@ dependencies = [
     "toml >= 0.10",
     "codecarbon >= 2.7.0",
     "APScheduler >= 3.11.0",
-    "nipost[bids] @ git+https://github.com/nipreps/nipost@main",
+    # Per-volume fieldmaps (nipreps/nipost#11); switch back to main once merged
+    "nipost[bids] @ git+https://github.com/vanandrew/nipost@38e7f07232d00f77a51a57f04e41854a110dfb31",
 ]
 dynamic = ["version"]
 
