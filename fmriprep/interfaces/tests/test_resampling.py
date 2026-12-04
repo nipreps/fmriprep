@@ -371,3 +371,73 @@ def test_ResampleSeries_stored_flipped(tmp_path, pe_dir):
 
     assert not np.allclose(results[0], data, atol=1e-2)
     np.testing.assert_array_equal(results[1], results[0])
+
+
+def _smooth_field(rng, shape, amplitude=20.0):
+    """A smooth random field (Hz), so linear interpolation is accurate."""
+    grids = np.meshgrid(*(np.linspace(0, np.pi, n) for n in shape), indexing='ij')
+    phases = rng.uniform(0, np.pi, size=3)
+    return (
+        amplitude
+        * np.sin(grids[0] + phases[0])
+        * np.cos(grids[1] + phases[1])
+        * np.sin(grids[2] + phases[2])
+    ).astype('f4')
+
+
+@pytest.mark.parametrize('pe_dir', ['i', 'i-', 'j', 'j-'])
+def test_ResampleSeries_dynamic_fieldmap_reoriented(tmp_path, pe_dir):
+    """A 4D fieldmap is reoriented with a non-RAS source.
+
+    Without head motion, the same field for every volume matches a 3D fieldmap.
+    """
+    rng = np.random.default_rng(3)
+    shape = (12, 14, 10)
+    las = nb.affines.from_matvec(np.diag([-2.0, 2.0, 2.0]), [2.0 * (shape[0] - 1), 0, 0])
+    field = _smooth_field(rng, shape)
+    nb.Nifti1Image(rng.random((*shape, 2), dtype='f4'), las).to_filename(tmp_path / 'bold.nii.gz')
+    nb.Nifti1Image(field, las).to_filename(tmp_path / 'fmap3d.nii.gz')
+    nb.Nifti1Image(np.stack([field] * 2, axis=-1), las).to_filename(tmp_path / 'fmap4d.nii.gz')
+
+    outputs = {}
+    for name in ('fmap3d', 'fmap4d'):
+        result = ResampleSeries(
+            in_file=str(tmp_path / 'bold.nii.gz'),
+            ref_file=str(tmp_path / 'bold.nii.gz'),
+            fieldmap=str(tmp_path / f'{name}.nii.gz'),
+            pe_dir=pe_dir,
+            ro_time=0.05,
+            order=1,
+            mode='nearest',
+        ).run(cwd=tmp_path)
+        outputs[name] = np.asanyarray(nb.load(result.outputs.out_file).dataobj)
+
+    np.testing.assert_allclose(outputs['fmap4d'], outputs['fmap3d'], atol=1e-5)
+
+
+def test_ResampleSeries_dynamic_jacobian(tmp_path):
+    """With a 4D fieldmap, each volume is scaled by the Jacobian of its own field."""
+    affine = np.diag([2.0, 2.0, 2.0, 1.0])
+    shape = (12, 12, 12)
+    slopes = [2.0, -4.0]  # Hz per voxel along j
+    ramp = np.indices(shape, dtype='f4')[1]
+    nb.Nifti1Image(np.ones((*shape, 2), dtype='f4'), affine).to_filename(tmp_path / 'bold.nii.gz')
+    nb.Nifti1Image(np.stack([s * ramp for s in slopes], axis=-1), affine).to_filename(
+        tmp_path / 'fmap.nii.gz'
+    )
+
+    result = ResampleSeries(
+        in_file=str(tmp_path / 'bold.nii.gz'),
+        ref_file=str(tmp_path / 'bold.nii.gz'),
+        fieldmap=str(tmp_path / 'fmap.nii.gz'),
+        pe_dir='j',
+        ro_time=0.05,
+        jacobian=True,
+        order=1,
+        mode='nearest',
+    ).run(cwd=tmp_path)
+
+    modulated = np.asanyarray(nb.load(result.outputs.out_file).dataobj)
+    np.testing.assert_allclose(
+        modulated, np.broadcast_to([1 + 0.05 * s for s in slopes], modulated.shape), atol=1e-5
+    )
