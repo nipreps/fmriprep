@@ -683,7 +683,11 @@ It is released under the [CC0]\
 
             fieldmaps = [fmap['fieldmap'] for fmap in pared_cache.values()]
             refs = [fmap['magnitude'] for fmap in pared_cache.values()]
-            coeffs = [fmap['coeffs'] for fmap in pared_cache.values()]
+            # Dynamic fieldmaps have no B-spline coefficients
+            coeffs = [
+                None if fmapid in dynamic_estimators else fmap['coeffs']
+                for fmapid, fmap in pared_cache.items()
+            ]
             config.loggers.workflow.debug(f'Reusing fieldmaps: {fieldmaps}')
             config.loggers.workflow.debug(f'Reusing references: {refs}')
             config.loggers.workflow.debug(f'Reusing coefficients: {coeffs}')
