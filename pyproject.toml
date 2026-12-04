@@ -33,7 +33,7 @@ dependencies = [
     "niworkflows @ git+https://github.com/nipreps/niworkflows@main",
     "numpy >= 2.2",
     "packaging >= 24.2",
-    "pandas >= 2.2.3",
+    "pandas >= 2.3",
     "psutil >= 6.1.0",
     "pybids >= 0.21",
     "requests >= 2.32.4",
@@ -179,7 +179,7 @@ numpy = ">=2.2"
 packaging = ">=24.2"
 scipy = ">=1.15"
 matplotlib = ">=3.10"
-pandas = ">=2.2.3"
+pandas = ">=2.3"
 nitime = ">=0.12"
 # Indirect dependencies, but built against numpy and scipy
 scikit-image = ">=0.25"
