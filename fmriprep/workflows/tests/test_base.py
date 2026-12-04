@@ -13,7 +13,12 @@ from sdcflows.utils.wrangler import find_estimators
 
 from ... import config
 from ...utils.testing import deriv_skeleton, write_derivatives
-from ..base import get_estimator, init_fmriprep_wf, init_single_subject_wf
+from ..base import (
+    get_estimator,
+    init_fmriprep_wf,
+    init_single_subject_wf,
+    map_fieldmap_estimation,
+)
 from ..tests import mock_config
 from .layouts import get_layout
 
@@ -351,6 +356,25 @@ def test_get_estimator_multiple_b0fields(tmp_path):
     # Always get an iterable; don't care if it's a list or tuple
     assert get_estimator(layout, bold_files[0]) == ['epi', 'phasediff']
     assert get_estimator(layout, bold_files[1]) == ('epi',)
+
+
+@pytest.mark.parametrize('ignore_medic', [True, False])
+def test_map_fieldmap_estimation_ignore_medic(ignore_medic):
+    """Ignoring MEDIC disables its discovery in SDCFlows."""
+    with patch('sdcflows.utils.wrangler.find_estimators', return_value=[]) as find:
+        assert map_fieldmap_estimation(
+            layout=None,
+            subject_id='01',
+            session_id=None,
+            bold_data=[],
+            ignore_fieldmaps=False,
+            ignore_medic=ignore_medic,
+            use_syn=False,
+            force_syn=False,
+            filters=None,
+        ) == ([], {})
+
+    assert find.call_args.kwargs['no_medic'] is ignore_medic
 
 
 @pytest.mark.parametrize('bold_coreg_level', ['run', 'session', 'subject'])
