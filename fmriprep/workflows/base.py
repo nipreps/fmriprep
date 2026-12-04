@@ -640,7 +640,10 @@ It is released under the [CC0]\
     )
 
     _validate_bold_readout_times(
-        bold_runs, estimator_map, config.execution.layout, config.workflow.fallback_total_readout_time
+        bold_runs,
+        estimator_map,
+        config.execution.layout,
+        config.workflow.fallback_total_readout_time,
     )
 
     fmap_buffers = {
