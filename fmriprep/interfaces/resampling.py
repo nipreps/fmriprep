@@ -33,7 +33,12 @@ class ResampleSeriesInputSpec(TraitedSpec):
         usedefault=True,
         desc='Whether to invert each file in transforms',
     )
-    fieldmap = File(exists=True, desc='Fieldmap file resampled into reference space')
+    fieldmap = File(
+        exists=True,
+        desc='Fieldmap (Hz): a 3D field in the space of ref_file, or a 4D field on the grid '
+        'of in_file, with one volume per volume of in_file, each in the undistorted space '
+        'of that volume before head-motion correction',
+    )
     ro_time = traits.Float(desc='EPI readout time (s).')
     pe_dir = traits.Enum(
         'i',
@@ -48,6 +53,12 @@ class ResampleSeriesInputSpec(TraitedSpec):
         exists=True,
         desc='Fieldmap gradient (Hz/mm) in reference space, from ReconstructGradient. '
         'If provided, intensities are modulated by the Jacobian of the distortion.',
+    )
+    jacobian = traits.Bool(
+        False,
+        usedefault=True,
+        desc='Modulate intensities by the Jacobian of the distortion of each volume, '
+        'for a 4D fieldmap. For a 3D fieldmap, use fieldmap_gradient.',
     )
     num_threads = traits.Int(1, usedefault=True, desc='Number of threads to use for resampling')
     output_data_type = traits.Str('float32', usedefault=True, desc='Data type of output image')
@@ -107,6 +118,9 @@ class ResampleSeries(SimpleInterface):
             # Nitransforms displacements are positive
             source, axcodes = ensure_positive_cosines(source)
             axis_flip = axcodes[pe_axis] in 'LPI'
+            # A 4D fieldmap shares the voxel grid of in_file; reorient it the same way
+            if fieldmap is not None and fieldmap.ndim == 4:
+                fieldmap, _ = ensure_positive_cosines(fieldmap)
 
             pe_info = [(pe_axis, -ro_time if (axis_flip ^ pe_flip) else ro_time)] * nvols
 
@@ -117,6 +131,8 @@ class ResampleSeries(SimpleInterface):
             fieldmap=fieldmap,
             pe_info=pe_info,
             fieldmap_gradient=fieldmap_gradient,
+            fieldmap_space='volume' if fieldmap is not None and fieldmap.ndim == 4 else 'target',
+            jacobian=self.inputs.jacobian,
             nthreads=self.inputs.num_threads,
             output_dtype=self.inputs.output_data_type,
             order=self.inputs.order,
