@@ -425,6 +425,7 @@ configured with cubic B-spline interpolation.
         metadata=all_metadata[0],
         fallback_total_readout_time=config.workflow.fallback_total_readout_time,
         fieldmap_id=fieldmap_id if not multiecho else None,
+        dynamic_fieldmap=dynamic_fieldmap,
         omp_nthreads=omp_nthreads,
         mem_gb=mem_gb,
         jacobian=jacobian,
@@ -453,6 +454,7 @@ configured with cubic B-spline interpolation.
         (inputnode, bold_anat_wf, [
             ('t1w_preproc', 'inputnode.target_ref_file'),
             ('t1w_mask', 'inputnode.target_mask'),
+            ('fmap', 'inputnode.fmap'),
             ('fmap_ref', 'inputnode.fmap_ref'),
             ('fmap_coeff', 'inputnode.fmap_coeff'),
             ('run_boldref', 'inputnode.run_boldref'),
@@ -502,6 +504,7 @@ configured with cubic B-spline interpolation.
         bold_std_wf = init_bold_volumetric_resample_wf(
             metadata=all_metadata[0],
             fieldmap_id=fieldmap_id if not multiecho else None,
+            dynamic_fieldmap=dynamic_fieldmap,
             omp_nthreads=omp_nthreads,
             mem_gb=mem_gb,
             jacobian=jacobian,
@@ -522,6 +525,7 @@ configured with cubic B-spline interpolation.
                 ('std_mask', 'inputnode.target_mask'),
                 ('anat2std_xfm', 'inputnode.anat2std_xfm'),
                 ('std_resolution', 'inputnode.resolution'),
+                ('fmap', 'inputnode.fmap'),
                 ('fmap_ref', 'inputnode.fmap_ref'),
                 ('fmap_coeff', 'inputnode.fmap_coeff'),
                 ('run_boldref', 'inputnode.run_boldref'),
@@ -636,6 +640,7 @@ Non-gridded (surface) resamplings were performed using `mri_vol2surf`
         bold_MNI6_wf = init_bold_volumetric_resample_wf(
             metadata=all_metadata[0],
             fieldmap_id=fieldmap_id if not multiecho else None,
+            dynamic_fieldmap=dynamic_fieldmap,
             omp_nthreads=omp_nthreads,
             mem_gb=mem_gb,
             jacobian=jacobian,
@@ -683,6 +688,7 @@ Non-gridded (surface) resamplings were performed using `mri_vol2surf`
                 ('mni6_mask', 'inputnode.target_ref_file'),
                 ('mni6_mask', 'inputnode.target_mask'),
                 ('anat2mni6_xfm', 'inputnode.anat2std_xfm'),
+                ('fmap', 'inputnode.fmap'),
                 ('fmap_ref', 'inputnode.fmap_ref'),
                 ('fmap_coeff', 'inputnode.fmap_coeff'),
                 ('run_boldref', 'inputnode.run_boldref'),
