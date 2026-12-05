@@ -74,6 +74,19 @@ def bids_root_factory(tmp_path_factory, _layout_cache):
     return _factory
 
 
+@pytest.mark.parametrize('anat_only', [True, False])
+def test_subject_summary_bold_connection(bids_root, anat_only):
+    with mock_config(bids_dir=bids_root):
+        config.workflow.anat_only = anat_only
+        config.workflow.level = 'minimal'
+        config.workflow.run_reconall = False
+        wf = init_single_subject_wf('01')
+
+    connections = wf._graph.get_edge_data(wf.get_node('bidssrc'), wf.get_node('summary'))
+    assert ('t2w', 't2w') in connections['connect']
+    assert (('bold', 'bold') in connections['connect']) is (not anat_only)
+
+
 def _make_params(
     bold2anat_init: str = 'auto',
     dummy_scans: int | None = None,

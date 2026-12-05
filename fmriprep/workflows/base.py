@@ -417,11 +417,14 @@ It is released under the [CC0]\
         (create_fs_id, anat_fit_wf, [('subject_id', 'inputnode.subject_id')]),
         # Reporting connections
         (inputnode, summary, [('subjects_dir', 'subjects_dir')]),
-        (bidssrc, summary, [('t2w', 't2w'), ('bold', 'bold')]),
+        (bidssrc, summary, [('t2w', 't2w')]),
         (bids_info, summary, [('subject', 'subject_id')]),
         (summary, ds_report_summary, [('out_report', 'in_file')]),
         (about, ds_report_about, [('out_report', 'in_file')]),
     ])  # fmt:skip
+
+    if not anat_only:
+        workflow.connect(bidssrc, 'bold', summary, 'bold')
 
     # Set up the template iterator once, if used
     template_iterator_wf = None
