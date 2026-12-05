@@ -6,7 +6,7 @@ import nitransforms.resampling
 import numpy as np
 from nipost import load_transforms, reconstruct_fieldmap, resample_image
 from nipost.epi import get_trt
-from nipost.fieldmap import reconstruct_gradient
+from nipost.fieldmap import estimate_gradient, reconstruct_gradient
 from nipype import logging
 from nipype.interfaces.base import (
     File,
@@ -51,14 +51,10 @@ class ResampleSeriesInputSpec(TraitedSpec):
     )
     fieldmap_gradient = File(
         exists=True,
-        desc='Fieldmap gradient (Hz/mm) in reference space, from ReconstructGradient. '
-        'If provided, intensities are modulated by the Jacobian of the distortion.',
-    )
-    jacobian = traits.Bool(
-        False,
-        usedefault=True,
-        desc='Modulate intensities by the Jacobian of the distortion of each volume, '
-        'for a 4D fieldmap. For a 3D fieldmap, use fieldmap_gradient.',
+        desc='Fieldmap gradient (Hz/mm) in the space of fieldmap: in reference space, '
+        'from ReconstructGradient, for a 3D fieldmap, or on the grid of fieldmap, from '
+        'EstimateGradient, for a 4D fieldmap. If provided, intensities are modulated by '
+        'the Jacobian of the distortion.',
     )
     num_threads = traits.Int(1, usedefault=True, desc='Number of threads to use for resampling')
     output_data_type = traits.Str('float32', usedefault=True, desc='Data type of output image')
@@ -124,7 +120,6 @@ class ResampleSeries(SimpleInterface):
             pe_info=pe_info,
             fieldmap_gradient=fieldmap_gradient,
             fieldmap_space='volume' if fieldmap is not None and fieldmap.ndim == 4 else 'target',
-            jacobian=self.inputs.jacobian,
             nthreads=self.inputs.num_threads,
             output_dtype=self.inputs.output_data_type,
             order=self.inputs.order,
@@ -235,6 +230,34 @@ class ReconstructGradient(SimpleInterface):
             fmap2epi=fmap2epi,
         )
         gradient.to_filename(out_path)
+
+        self._results['out_file'] = out_path
+        return runtime
+
+
+class EstimateGradientInputSpec(TraitedSpec):
+    in_file = File(exists=True, mandatory=True, desc='Fieldmap (Hz), 3D or 4D')
+
+
+class EstimateGradientOutputSpec(TraitedSpec):
+    out_file = File(desc='Fieldmap gradient (Hz/mm) on the grid of in_file')
+
+
+class EstimateGradient(SimpleInterface):
+    """Estimate the gradient of a fieldmap on its own voxel grid.
+
+    The gradient of each volume is taken by central differences, along the world
+    axes of ``in_file``, so that :class:`ResampleSeries` can use it to modulate
+    intensities by the Jacobian of the distortion.
+    """
+
+    input_spec = EstimateGradientInputSpec
+    output_spec = EstimateGradientOutputSpec
+
+    def _run_interface(self, runtime):
+        out_path = fname_presuffix(self.inputs.in_file, suffix='_grad', newpath=runtime.cwd)
+
+        estimate_gradient(nb.load(self.inputs.in_file)).to_filename(out_path)
 
         self._results['out_file'] = out_path
         return runtime

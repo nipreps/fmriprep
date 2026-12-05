@@ -6,6 +6,7 @@ from niworkflows.interfaces.nibabel import GenerateSamplingReference
 
 from ...interfaces.resampling import (
     DistortionParameters,
+    EstimateGradient,
     ReconstructFieldmap,
     ReconstructGradient,
     ResampleSeries,
@@ -187,8 +188,16 @@ def init_bold_volumetric_resample_wf(
     if dynamic_fieldmap:
         # A dynamic fieldmap is on the grid of the BOLD series, one volume per frame,
         # and is passed to the resampler as is.
-        resample.inputs.jacobian = jacobian
         workflow.connect([(inputnode, resample, [('fmap', 'fieldmap')])])
+
+        if jacobian:
+            fmap_grad = pe.Node(
+                EstimateGradient(), name='fmap_grad', mem_gb=3 * mem_gb['resampled']
+            )
+            workflow.connect([
+                (inputnode, fmap_grad, [('fmap', 'in_file')]),
+                (fmap_grad, resample, [('out_file', 'fieldmap_gradient')]),
+            ])  # fmt:skip
         return workflow
 
     fmap2target = pe.Node(niu.Merge(2), name='fmap2target', run_without_submitting=True)
