@@ -135,8 +135,10 @@ Check mounts set by ``--bind``, ``APPTAINER_BIND``, or
 ``APPTAINER_BINDPATH`` (or ``SINGULARITY_BIND`` and
 ``SINGULARITY_BINDPATH`` with Singularity). A host directory mounted onto
 ``/opt`` or ``/opt/freesurfer`` can hide the installation in the image,
-even when using ``--cleanenv``. Bind the data and license file to paths
-that leave the bundled installation visible.
+even when using ``--cleanenv``. Remove that mount from the bind options or
+environment variables and keep the mounts needed for the data and license.
+If the mount comes from a site configuration, ask the cluster administrator
+how to exclude it for this run.
 
 .. _prev_derivs:
 
