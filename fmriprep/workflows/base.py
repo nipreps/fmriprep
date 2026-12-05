@@ -79,10 +79,17 @@ def init_fmriprep_wf():
 
     freesurfer = config.workflow.run_reconall
     if freesurfer:
+        freesurfer_home = os.getenv('FREESURFER_HOME')
+        if not freesurfer_home or not os.path.isdir(freesurfer_home):
+            raise RuntimeError(
+                'FREESURFER_HOME must point to an existing FreeSurfer installation. '
+                'Set up FreeSurfer before running fMRIPrep, or use --fs-no-reconall '
+                'to skip surface reconstruction.'
+            )
         fsdir = pe.Node(
             BIDSFreeSurferDir(
                 derivatives=config.execution.output_dir,
-                freesurfer_home=os.getenv('FREESURFER_HOME'),
+                freesurfer_home=freesurfer_home,
                 spaces=config.workflow.spaces.get_fs_spaces(),
                 minimum_fs_version='7.0.0',
             ),
