@@ -8,6 +8,7 @@ from nipype.pipeline.engine.utils import generate_expanded_graph
 from niworkflows.utils.testing import generate_bids_skeleton
 
 from .... import config
+from ....interfaces.resampling import EstimateGradient
 from ....utils.bids import collect_func_derivatives, dismiss_echo, extract_entities
 from ....utils.testing import write_derivatives
 from ...tests import mock_config
@@ -241,22 +242,72 @@ def test_bold_native(
         assert 'boldref_fmap' in wf.list_node_names()
 
 
+@pytest.mark.parametrize('jacobian', [True, False])
 @pytest.mark.parametrize('dynamic_fieldmap', [True, False])
-def test_bold_volumetric_resample_dynamic(dynamic_fieldmap: bool):
+def test_bold_volumetric_resample_dynamic(dynamic_fieldmap: bool, jacobian: bool):
     """A dynamic fieldmap is passed to the resampler without reconstruction."""
     wf = init_bold_volumetric_resample_wf(
         metadata={'RepetitionTime': 2.0, 'PhaseEncodingDirection': 'j-', 'TotalReadoutTime': 0.03},
         mem_gb={'resampled': 1},
-        jacobian=False,
+        jacobian=jacobian,
         fieldmap_id='medic' if dynamic_fieldmap else 'phasediff',
         dynamic_fieldmap=dynamic_fieldmap,
     )
 
     node_names = wf.list_node_names()
     assert ('fmap_recon' in node_names) is not dynamic_fieldmap
+    assert ('fmap_grad' in node_names) is jacobian
     if dynamic_fieldmap:
         inputnode, resample = wf.get_node('inputnode'), wf.get_node('resample')
         assert ('fmap', 'fieldmap') in wf._graph.get_edge_data(inputnode, resample)['connect']
+    if dynamic_fieldmap and jacobian:
+        # Its gradient is estimated on its own grid
+        fmap_grad = wf.get_node('fmap_grad')
+        assert isinstance(fmap_grad.interface, EstimateGradient)
+        assert ('out_file', 'fieldmap_gradient') in wf._graph.get_edge_data(fmap_grad, resample)[
+            'connect'
+        ]
+
+
+@pytest.mark.parametrize('jacobian', [True, False])
+def test_bold_dynamic_jacobian(bids_root: Path, jacobian: bool):
+    """The gradient of a dynamic fieldmap is estimated only with the Jacobian."""
+    func = bids_root / 'sub-01' / 'func'
+    bold_series = [str(func / 'sub-01_task-rest_run-1_bold.nii.gz')]
+    img = nb.Nifti1Image(np.zeros((10, 10, 10, 10)), np.eye(4))
+    img.to_filename(bold_series[0])
+    img.slicer[..., 0].to_filename(func / 'sub-01_task-rest_run-1_sbref.nii.gz')
+
+    with mock_config(bids_dir=bids_root):
+        config.workflow.bold2anat_init = 't1w'
+        native_wf = init_bold_native_wf(
+            bold_series=bold_series,
+            fieldmap_id='medic',
+            dynamic_fieldmap=True,
+            jacobian=jacobian,
+            omp_nthreads=1,
+        )
+        fit_wf = init_bold_fit_wf(
+            bold_series=bold_series,
+            fieldmap_id='medic',
+            dynamic_fieldmap=True,
+            jacobian=jacobian,
+            omp_nthreads=1,
+        )
+
+    for wf, grad_name, source_name, resample_name in (
+        (native_wf, 'fmap_grad', 'inputnode', 'boldref_bold'),
+        # The coregistration reference is unwarped with the field averaged in boldref space
+        (fit_wf, 'boldref_grad', 'boldref_fmap', 'unwarp_boldref'),
+    ):
+        grad = wf.get_node(grad_name)
+        assert (grad is not None) is jacobian
+        if jacobian:
+            source, resample = wf.get_node(source_name), wf.get_node(resample_name)
+            assert wf._graph.has_edge(source, grad)
+            assert ('out_file', 'fieldmap_gradient') in wf._graph.get_edge_data(grad, resample)[
+                'connect'
+            ]
 
 
 def test_mean_series(tmp_path: Path, monkeypatch):

@@ -37,6 +37,7 @@ from sdcflows.workflows.apply.registration import init_coeff2epi_wf
 from ... import config
 from ...interfaces.resampling import (
     DistortionParameters,
+    EstimateGradient,
     ReconstructFieldmap,
     ReconstructGradient,
     ResampleSeries,
@@ -554,7 +555,13 @@ def init_bold_fit_wf(
 
             skullstrip_bold_wf = init_skullstrip_bold_wf()
 
-            if jacobian and not dynamic_fieldmap:
+            if jacobian and dynamic_fieldmap:
+                boldref_grad = pe.Node(EstimateGradient(), name='boldref_grad', mem_gb=1)
+                workflow.connect([
+                    (boldref_fmap, boldref_grad, [('out_file', 'in_file')]),
+                    (boldref_grad, unwarp_boldref, [('out_file', 'fieldmap_gradient')]),
+                ])  # fmt:skip
+            elif jacobian:
                 boldref_grad = pe.Node(
                     ReconstructGradient(inverse=[True]), name='boldref_grad', mem_gb=1
                 )
@@ -861,8 +868,16 @@ def init_bold_native_wf(
     if fieldmap_id and dynamic_fieldmap:
         # A dynamic fieldmap is on the grid of the BOLD series, one volume per frame,
         # and is passed to the resampler as is.
-        boldref_bold.inputs.jacobian = jacobian
         workflow.connect([(inputnode, boldref_bold, [('fmap', 'fieldmap')])])
+
+        if jacobian:
+            fmap_grad = pe.Node(
+                EstimateGradient(), name='fmap_grad', mem_gb=3 * mem_gb['resampled']
+            )
+            workflow.connect([
+                (inputnode, fmap_grad, [('fmap', 'in_file')]),
+                (fmap_grad, boldref_bold, [('out_file', 'fieldmap_gradient')]),
+            ])  # fmt:skip
     elif fieldmap_id:
         boldref_fmap = pe.Node(ReconstructFieldmap(inverse=[True]), name='boldref_fmap', mem_gb=1)
         workflow.connect([

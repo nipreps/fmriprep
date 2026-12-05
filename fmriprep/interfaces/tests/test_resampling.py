@@ -7,6 +7,7 @@ import pytest
 from nipype.pipeline import engine as pe
 
 from fmriprep.interfaces.resampling import (
+    EstimateGradient,
     ReconstructFieldmap,
     ReconstructGradient,
     ResampleSeries,
@@ -372,13 +373,14 @@ def test_ResampleSeries_dynamic_jacobian(tmp_path):
         tmp_path / 'fmap.nii.gz'
     )
 
+    gradient = EstimateGradient(in_file=str(tmp_path / 'fmap.nii.gz')).run(cwd=tmp_path)
     result = ResampleSeries(
         in_file=str(tmp_path / 'bold.nii.gz'),
         ref_file=str(tmp_path / 'bold.nii.gz'),
         fieldmap=str(tmp_path / 'fmap.nii.gz'),
+        fieldmap_gradient=gradient.outputs.out_file,
         pe_dir='j',
         ro_time=0.05,
-        jacobian=True,
         order=1,
         mode='nearest',
     ).run(cwd=tmp_path)
@@ -387,3 +389,76 @@ def test_ResampleSeries_dynamic_jacobian(tmp_path):
     np.testing.assert_allclose(
         modulated, np.broadcast_to([1 + 0.05 * s for s in slopes], modulated.shape), atol=1e-5
     )
+
+
+@pytest.mark.parametrize('pe_dir', ['i', 'i-', 'j', 'j-'])
+def test_ResampleSeries_dynamic_jacobian_reoriented(tmp_path, pe_dir):
+    """A 4D fieldmap and its gradient are reoriented with a non-RAS source.
+
+    The same data stored RAS and LAS give the same result.
+    """
+    rng = np.random.default_rng(5)
+    shape = (12, 14, 10)
+    ras = np.diag([2.0, 2.0, 2.0, 1.0])
+    las = ras @ nb.affines.from_matvec(np.diag([-1, 1, 1]), [shape[0] - 1, 0, 0])
+    data = rng.random((*shape, 2), dtype='f4')
+    fields = np.stack([_smooth_field(rng, shape), _smooth_field(rng, shape)], axis=-1)
+    nb.Nifti1Image(np.zeros(shape, dtype='f4'), ras).to_filename(tmp_path / 'ref.nii.gz')
+
+    outputs = []
+    for name, affine, flip, code in (
+        ('ras', ras, slice(None), pe_dir),
+        # The same physical phase encoding, stored along a flipped i axis
+        ('las', las, slice(None, None, -1), {'i': 'i-', 'i-': 'i'}.get(pe_dir, pe_dir)),
+    ):
+        nb.Nifti1Image(data[flip], affine).to_filename(tmp_path / f'bold_{name}.nii.gz')
+        nb.Nifti1Image(fields[flip], affine).to_filename(tmp_path / f'fmap_{name}.nii.gz')
+        gradient = EstimateGradient(in_file=str(tmp_path / f'fmap_{name}.nii.gz')).run(
+            cwd=tmp_path
+        )
+        result = ResampleSeries(
+            in_file=str(tmp_path / f'bold_{name}.nii.gz'),
+            ref_file=str(tmp_path / 'ref.nii.gz'),
+            fieldmap=str(tmp_path / f'fmap_{name}.nii.gz'),
+            fieldmap_gradient=gradient.outputs.out_file,
+            pe_dir=code,
+            ro_time=0.05,
+            order=1,
+            mode='nearest',
+        ).run(cwd=tmp_path)
+        outputs.append(np.asanyarray(nb.load(result.outputs.out_file).dataobj))
+
+    np.testing.assert_allclose(outputs[1], outputs[0], atol=1e-5)
+
+
+def test_ResampleSeries_static_estimated_gradient(tmp_path):
+    """The estimated gradient of a 3D field on the source grid serves the static path.
+
+    Without head motion, it matches a 4D fieldmap repeating the same field.
+    """
+    rng = np.random.default_rng(7)
+    shape = (12, 14, 10)
+    affine = np.diag([2.0, 2.0, 2.0, 1.0])
+    field = _smooth_field(rng, shape)
+    nb.Nifti1Image(rng.random((*shape, 2), dtype='f4'), affine).to_filename(
+        tmp_path / 'bold.nii.gz'
+    )
+    nb.Nifti1Image(field, affine).to_filename(tmp_path / 'fmap3d.nii.gz')
+    nb.Nifti1Image(np.stack([field] * 2, axis=-1), affine).to_filename(tmp_path / 'fmap4d.nii.gz')
+
+    outputs = {}
+    for name in ('fmap3d', 'fmap4d'):
+        gradient = EstimateGradient(in_file=str(tmp_path / f'{name}.nii.gz')).run(cwd=tmp_path)
+        result = ResampleSeries(
+            in_file=str(tmp_path / 'bold.nii.gz'),
+            ref_file=str(tmp_path / 'bold.nii.gz'),
+            fieldmap=str(tmp_path / f'{name}.nii.gz'),
+            fieldmap_gradient=gradient.outputs.out_file,
+            pe_dir='j-',
+            ro_time=0.05,
+            order=1,
+            mode='nearest',
+        ).run(cwd=tmp_path)
+        outputs[name] = np.asanyarray(nb.load(result.outputs.out_file).dataobj)
+
+    np.testing.assert_allclose(outputs['fmap4d'], outputs['fmap3d'], atol=1e-5)
