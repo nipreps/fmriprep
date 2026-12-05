@@ -207,6 +207,18 @@ This is strictly true when pre-computed FreeSurfer derivatives are provided eith
 the ``sourcedata/`` directory or passed via the ``--fs-subjects-dir`` flag;
 if fMRIPrep runs FreeSurfer, then there is a mutual dependency.
 
+When the output is on an NTFS drive mounted in WSL or a Linux container,
+native Windows tools may be unable to read FreeSurfer symbolic links such as
+``lh.pial``, even when Linux tools can follow them. To archive the FreeSurfer
+outputs, run ``tar`` in the Linux environment where the links are readable::
+
+    tar -czf freesurfer.tar.gz -C <output-directory> sourcedata/freesurfer
+
+This command uses the default FreeSurfer location and stores links alongside
+their targets. If you supplied ``--fs-subjects-dir``, archive that directory
+instead. Extract and use the archive in a Linux environment that supports the
+stored links.
+
 Functional derivatives
 ~~~~~~~~~~~~~~~~~~~~~~
 Functional derivatives are stored in the ``func/`` subfolder.
