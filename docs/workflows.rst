@@ -455,6 +455,9 @@ MEDIC [Van2026]_, which estimates one fieldmap per volume from the phase of the
 BOLD series itself.
 The run must have at least two echoes, each with a ``part-mag`` and a ``part-phase``
 image with matching ``EchoTime``.
+*fMRIPrep* processes multi-echo runs with three or more echoes.
+For a run with two echoes, select one echo with ``--echo-idx``: MEDIC still
+estimates the fieldmaps from both echoes, and the selected echo is corrected.
 
 To use MEDIC, give every echo of both parts of a run the same ``B0FieldIdentifier``,
 unique to that run.
