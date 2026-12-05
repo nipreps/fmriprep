@@ -122,6 +122,22 @@ would be equivalent to the latest example: ::
     ...
 
 
+Troubleshooting the FreeSurfer installation in a container
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+The fMRIPrep container includes FreeSurfer at ``/opt/freesurfer``. If an
+Apptainer or Singularity run reports that ``freesurfer_home`` does not exist,
+check the installation inside the same image with the same bind mounts.
+For example, with Apptainer::
+
+    $ apptainer exec --cleanenv fmriprep.sif sh -c 'test -d "$FREESURFER_HOME" && command -v recon-all'
+
+Check mounts set by ``--bind``, ``APPTAINER_BIND``, or
+``APPTAINER_BINDPATH`` (or ``SINGULARITY_BIND`` and
+``SINGULARITY_BINDPATH`` with Singularity). A host directory mounted onto
+``/opt`` or ``/opt/freesurfer`` can hide the installation in the image,
+even when using ``--cleanenv``. Bind the data and license file to paths
+that leave the bundled installation visible.
+
 .. _prev_derivs:
 
 Reusing precomputed derivatives
