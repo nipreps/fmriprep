@@ -14,7 +14,13 @@ from ....utils.testing import write_derivatives
 from ...tests import mock_config
 from ...tests.layouts import get_layout
 from ..apply import init_bold_volumetric_resample_wf
-from ..fit import _mean_series, get_sbrefs, init_bold_fit_wf, init_bold_native_wf
+from ..fit import (
+    _mean_series,
+    _select_volume,
+    get_sbrefs,
+    init_bold_fit_wf,
+    init_bold_native_wf,
+)
 
 
 @pytest.fixture(scope='module', autouse=True)
@@ -310,6 +316,95 @@ def test_bold_dynamic_jacobian(bids_root: Path, jacobian: bool):
             ]
 
 
+@pytest.mark.parametrize('sbref', [True, False])
+@pytest.mark.parametrize('jacobian', [True, False])
+@pytest.mark.parametrize('medic_boldref', ['mean-field', 'first-field', 'corrected-bold'])
+def test_bold_fit_medic_boldref(
+    bids_root: Path, monkeypatch, medic_boldref: str, jacobian: bool, sbref: bool
+):
+    """--medic-boldref selects how the coregistration reference is corrected."""
+    func = bids_root / 'sub-01' / 'func'
+    bold_series = [str(func / 'sub-01_task-rest_run-1_bold.nii.gz')]
+    img = nb.Nifti1Image(np.zeros((10, 10, 10, 10)), np.eye(4))
+    img.to_filename(bold_series[0])
+    # A 4D SBRef would add its own reference workflow
+    img.slicer[..., :2].to_filename(func / 'sub-01_task-rest_run-1_sbref.nii.gz')
+
+    with mock_config(bids_dir=bids_root):
+        monkeypatch.setattr(config.workflow, 'bold2anat_init', 't1w')
+        monkeypatch.setattr(config.workflow, 'medic_boldref', medic_boldref)
+        monkeypatch.setattr(config.workflow, 'ignore', [] if sbref else ['sbref'])
+        wf = init_bold_fit_wf(
+            bold_series=bold_series,
+            fieldmap_id='medic',
+            dynamic_fieldmap=True,
+            jacobian=jacobian,
+            omp_nthreads=1,
+        )
+
+    flatgraph = wf._create_flat_graph()
+    generate_expanded_graph(flatgraph)
+
+    def edge(src, dst):
+        return wf._graph.get_edge_data(wf.get_node(src), wf.get_node(dst))['connect']
+
+    fmap_reduce = wf.get_node('boldref_fmap').inputs.function_str
+    reducer = '_select_volume' if medic_boldref == 'first-field' else '_mean_series'
+    assert f'def {reducer}(' in fmap_reduce
+
+    corrected = medic_boldref == 'corrected-bold'
+    node_names = wf.list_node_names()
+    assert ('corrected_bold' in node_names) is corrected
+    assert ('unwarp_boldref' in node_names) is not corrected
+    # The SBRef is not used for a reference built from the corrected BOLD series
+    uses_sbref = sbref and not corrected
+    assert any(name.startswith('raw_sbref_wf.') for name in node_names) is uses_sbref
+    # An SBRef is registered to the HMC boldref before it is unwarped
+    assert any(name.startswith('sbref2hmc_wf.') for name in node_names) is uses_sbref
+
+    # The fieldmap is in the space of the HMC boldref
+    assert ('boldref', 'ref_file') in edge('hmcref_buffer', 'boldref_fmap_series')
+
+    if corrected:
+        assert ('fmap', 'fieldmap') in edge('inputnode', 'corrected_bold')
+        assert ('hmc_xforms', 'transforms') in edge('hmc_buffer', 'corrected_bold')
+        assert ('dummy_scans', 'skip_vols') in edge('hmcref_buffer', 'corrected_boldref')
+        assert ('bold_fmap_grad' in node_names) is jacobian
+    else:
+        assert ('out_file', 'fieldmap') in edge('boldref_fmap', 'unwarp_boldref')
+        assert ('boldref', 'ref_file') in edge('hmcref_buffer', 'unwarp_boldref')
+
+    if uses_sbref:
+        assert ('out_xfm', 'transforms') in edge('sbref2hmc_xfm', 'unwarp_boldref')
+        assert ('out_file', 'sdc_boldref') in edge('sbref_hmc', 'outputnode')
+    else:
+        assert ('boldref', 'sdc_boldref') in edge('hmcref_buffer', 'outputnode')
+    if medic_boldref == 'first-field':
+        assert ('dummy_scans', 'index') in edge('hmcref_buffer', 'boldref_fmap')
+
+
+def test_select_volume(tmp_path: Path, monkeypatch):
+    """One volume of a 4D image is selected; a 3D image is passed through."""
+    monkeypatch.chdir(tmp_path)
+    data = np.arange(2 * 3 * 4 * 5, dtype='int16').reshape((2, 3, 4, 5))
+    affine = np.diag([2.0, 2.0, 3.0, 1.0])
+    nb.Nifti1Image(data, affine).to_filename(tmp_path / 'series.nii.gz')
+    nb.Nifti1Image(data[..., 0], affine).to_filename(tmp_path / 'volume.nii.gz')
+
+    selected = nb.load(_select_volume(str(tmp_path / 'series.nii.gz'), 2))
+    assert selected.shape == (2, 3, 4)
+    assert selected.get_data_dtype() == np.float32
+    assert np.allclose(selected.affine, affine)
+    assert np.allclose(selected.get_fdata(), data[..., 2])
+
+    # An index past the end selects the last volume
+    last = nb.load(_select_volume(str(tmp_path / 'series.nii.gz'), 9))
+    assert np.allclose(last.get_fdata(), data[..., -1])
+
+    volume = str(tmp_path / 'volume.nii.gz')
+    assert _select_volume(volume, 2) == volume
+
+
 def test_mean_series(tmp_path: Path, monkeypatch):
     """A 4D image is averaged over time; a 3D image is passed through."""
     monkeypatch.chdir(tmp_path)
@@ -326,3 +421,16 @@ def test_mean_series(tmp_path: Path, monkeypatch):
 
     volume = nb.load(_mean_series(str(tmp_path / 'volume.nii.gz')))
     assert np.allclose(volume.get_fdata(), data[..., 0])
+
+
+def test_mean_series_skip_vols(tmp_path: Path, monkeypatch):
+    """The first volumes are left out of the average, unless that leaves none."""
+    monkeypatch.chdir(tmp_path)
+    data = np.arange(2 * 3 * 4 * 5, dtype='int16').reshape((2, 3, 4, 5))
+    nb.Nifti1Image(data, np.eye(4)).to_filename(tmp_path / 'series.nii.gz')
+
+    mean = nb.load(_mean_series(str(tmp_path / 'series.nii.gz'), 2))
+    assert np.allclose(mean.get_fdata(), data[..., 2:].mean(axis=-1))
+
+    mean = nb.load(_mean_series(str(tmp_path / 'series.nii.gz'), 5))
+    assert np.allclose(mean.get_fdata(), data.mean(axis=-1))
