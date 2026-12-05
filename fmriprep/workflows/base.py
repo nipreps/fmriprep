@@ -82,7 +82,8 @@ def init_fmriprep_wf():
         freesurfer_home = os.getenv('FREESURFER_HOME')
         if not freesurfer_home or not os.path.isdir(freesurfer_home):
             raise RuntimeError(
-                'FREESURFER_HOME must point to an existing FreeSurfer installation. '
+                'FREESURFER_HOME must point to an existing FreeSurfer installation '
+                f'(got {freesurfer_home!r}). '
                 'Set up FreeSurfer before running fMRIPrep, or use --fs-no-reconall '
                 'to skip surface reconstruction.'
             )
