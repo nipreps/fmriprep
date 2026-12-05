@@ -48,7 +48,7 @@ dependencies = [
     "codecarbon >= 2.7.0",
     "APScheduler >= 3.11.0",
     # Per-volume fieldmaps (nipreps/nipost#11); switch back to main once merged
-    "nipost[bids] @ git+https://github.com/vanandrew/nipost@2b3e6d2c85303aec40370454f81b8c6a8826391b",
+    "nipost[bids] @ git+https://github.com/vanandrew/nipost@5497f7124c4d4ed68ec2f1a3669ca35b9051fb14",
 ]
 dynamic = ["version"]
 
