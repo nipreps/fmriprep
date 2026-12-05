@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from bids.layout import BIDSLayout
 
+from fmriprep.reports import core
 from fmriprep.reports.core import generate_reports
 
 from ... import config, data
@@ -109,3 +110,35 @@ def test_ReportSeparation(
         assert 'One or more execution steps failed' in html_content, (
             f'The file {expected_files[0]} did not contain the reported error.'
         )
+
+
+
+def test_generate_reports_selects_specs_and_sessions_per_subject(tmp_path, monkeypatch):
+    """Separate report settings and inferred sessions for each subject."""
+    sessions = {'001': ['A', 'B'], '002': ['C'], '003': ['D', 'E']}
+
+    class Layout:
+        def get_sessions(self, *, subject, **filters):
+            return sessions[subject]
+
+    calls = []
+
+    def run_report(output_dir, subject_label, run_uuid, **kwargs):
+        calls.append((subject_label, kwargs['bootstrap_file'], kwargs.get('session')))
+
+    monkeypatch.setattr(config.execution, 'layout', Layout())
+    monkeypatch.setattr(config.execution, 'aggr_ses_reports', 1)
+    monkeypatch.setattr(config.execution, 'bids_filters', {})
+    monkeypatch.setattr(core.data, 'load', lambda filename: filename)
+    monkeypatch.setattr(core, 'run_reports', run_report)
+
+    assert generate_reports(['001', '002', '003'], tmp_path, 'test') == []
+    assert calls == [
+        ('001', 'reports-spec-anat.yml', None),
+        ('001', 'reports-spec-func.yml', 'A'),
+        ('001', 'reports-spec-func.yml', 'B'),
+        ('002', 'reports-spec.yml', None),
+        ('003', 'reports-spec-anat.yml', None),
+        ('003', 'reports-spec-func.yml', 'D'),
+        ('003', 'reports-spec-func.yml', 'E'),
+    ]
