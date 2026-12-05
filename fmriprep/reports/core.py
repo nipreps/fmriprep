@@ -95,16 +95,16 @@ def generate_reports(
         n_ses = len(config.execution.layout.get_sessions(subject=subject_label))
 
         if bootstrap_file is not None:
-            # If a config file is precised, we do not override it
+            report_spec = bootstrap_file
             html_report = 'report.html'
         elif n_ses <= config.execution.aggr_ses_reports:
             # If there are only a few session for this subject,
             # we aggregate them in a single visual report.
-            bootstrap_file = data.load('reports-spec.yml')
+            report_spec = data.load('reports-spec.yml')
             html_report = 'report.html'
         else:
             # Beyond a threshold, we separate the anatomical report from the functional.
-            bootstrap_file = data.load('reports-spec-anat.yml')
+            report_spec = data.load('reports-spec-anat.yml')
             html_report = f'sub-{subject_label}_anat.html'
 
         if not sessionwise:
@@ -112,7 +112,7 @@ def generate_reports(
                 output_dir,
                 subject_label,
                 run_uuid,
-                bootstrap_file=bootstrap_file,
+                bootstrap_file=report_spec,
                 out_filename=html_report,
                 reportlets_dir=reportlets_dir,
                 errorname=f'report-{run_uuid}-{subject_label}.err',
@@ -125,28 +125,29 @@ def generate_reports(
         if (n_ses > config.execution.aggr_ses_reports) or sessionwise:
             # Beyond a certain number of sessions per subject,
             # we separate the functional reports per session
-            if session_list is None:
+            subject_sessions = session_list
+            if subject_sessions is None:
                 all_filters = config.execution.bids_filters or {}
                 filters = all_filters.get('bold', {})
-                session_list = config.execution.layout.get_sessions(
+                subject_sessions = config.execution.layout.get_sessions(
                     subject=subject_label, **filters
                 )
 
-            for session_label in session_list:
+            for session_label in subject_sessions:
                 session_label = session_label.removeprefix('ses-')
                 if sessionwise:
                     # Include the anatomical as well
-                    bootstrap_file = data.load('reports-spec.yml')
+                    report_spec = data.load('reports-spec.yml')
                     html_report = f'sub-{subject_label}_ses-{session_label}.html'
                 else:
-                    bootstrap_file = data.load('reports-spec-func.yml')
+                    report_spec = data.load('reports-spec-func.yml')
                     html_report = f'sub-{subject_label}_ses-{session_label}_func.html'
 
                 report_error = run_reports(
                     output_dir,
                     subject_label,
                     run_uuid,
-                    bootstrap_file=bootstrap_file,
+                    bootstrap_file=report_spec,
                     out_filename=html_report,
                     reportlets_dir=reportlets_dir,
                     errorname=f'report-{run_uuid}-{subject_label}-func.err',
