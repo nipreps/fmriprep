@@ -37,6 +37,7 @@ from sdcflows.workflows.apply.registration import init_coeff2epi_wf
 from ... import config
 from ...interfaces.resampling import (
     DistortionParameters,
+    EstimateGradient,
     ReconstructFieldmap,
     ReconstructGradient,
     ResampleSeries,
@@ -106,6 +107,7 @@ def init_bold_fit_wf(
     bold_series: list[str],
     precomputed: dict | None = None,
     fieldmap_id: str | None = None,
+    dynamic_fieldmap: bool = False,
     jacobian: bool = False,
     omp_nthreads: int = 1,
     name: str = 'bold_fit_wf',
@@ -137,11 +139,16 @@ def init_bold_fit_wf(
     fieldmap_id
         ID of the fieldmap to use to correct this BOLD series. If :obj:`None`,
         no correction will be applied.
+    dynamic_fieldmap
+        Whether the fieldmap is a per-volume 4D field on the grid of the BOLD
+        series, rather than B-spline coefficients.
 
     Inputs
     ------
     bold_file
         BOLD series NIfTI file
+    fmap
+        Fieldmap in Hz, used only if ``dynamic_fieldmap``
     fmap_ref
         Fieldmap reference file
     fmap_coeff
@@ -243,6 +250,7 @@ def init_bold_fit_wf(
             fields=[
                 'bold_file',
                 # Fieldmap registration
+                'fmap',
                 'fmap_ref',
                 'fmap_coeff',
                 'fmap_mask',
@@ -399,7 +407,35 @@ def init_bold_fit_wf(
         config.loggers.workflow.info('Found motion correction transforms - skipping Stage 2')
 
     # Stage 3: Register fieldmap to boldref and reconstruct in BOLD space
-    if fieldmap_id:
+    if fieldmap_id and dynamic_fieldmap:
+        # The dynamic fieldmap is on the grid of the BOLD series, one volume per frame,
+        # each at the head position of its frame. Move each frame's field into boldref
+        # space with the head-motion transforms and average them.
+        config.loggers.workflow.info(
+            'Stage 3: Dynamic fieldmap on the BOLD grid - skipping registration'
+        )
+
+        boldref_fmap_series = pe.Node(
+            ResampleSeries(order=1, mode='nearest'),
+            name='boldref_fmap_series',
+            n_procs=omp_nthreads,
+            mem_gb=mem_gb['resampled'],
+        )
+        boldref_fmap = pe.Node(
+            niu.Function(function=_mean_series, output_names=['out_file']),
+            name='boldref_fmap',
+            mem_gb=mem_gb['resampled'],
+        )
+
+        workflow.connect([
+            (inputnode, boldref_fmap_series, [('fmap', 'in_file')]),
+            (fmapref_buffer, boldref_fmap_series, [('out', 'ref_file')]),
+            (hmc_buffer, boldref_fmap_series, [('hmc_xforms', 'transforms')]),
+            (boldref_fmap_series, boldref_fmap, [('out_file', 'in_file')]),
+            (fmapref_buffer, outputnode, [('out', 'sdc_boldref')]),
+            (boldref_fmap, outputnode, [('out_file', 'fieldmap')]),
+        ])  # fmt:skip
+    elif fieldmap_id:
         config.loggers.workflow.info('Stage 3: Adding fieldmap reconstruction workflow')
 
         boldref_fmap = pe.Node(ReconstructFieldmap(inverse=[True]), name='boldref_fmap', mem_gb=1)
@@ -519,7 +555,13 @@ def init_bold_fit_wf(
 
             skullstrip_bold_wf = init_skullstrip_bold_wf()
 
-            if jacobian:
+            if jacobian and dynamic_fieldmap:
+                boldref_grad = pe.Node(EstimateGradient(), name='boldref_grad', mem_gb=1)
+                workflow.connect([
+                    (boldref_fmap, boldref_grad, [('out_file', 'in_file')]),
+                    (boldref_grad, unwarp_boldref, [('out_file', 'fieldmap_gradient')]),
+                ])  # fmt:skip
+            elif jacobian:
                 boldref_grad = pe.Node(
                     ReconstructGradient(inverse=[True]), name='boldref_grad', mem_gb=1
                 )
@@ -552,11 +594,20 @@ def init_bold_fit_wf(
                 (skullstrip_bold_wf, ds_boldmask_wf, [
                     ('outputnode.mask_file', 'inputnode.boldmask'),
                 ]),
-                (fmapreg_buffer, coreg_ref_source_files, [('run2fmap_xfm', 'in2')]),
-                (inputnode, coreg_ref_source_files, [('fmap_coeff', 'in3')]),
             ])  # fmt:skip
 
-            if not run2fmap_xform:
+            if dynamic_fieldmap:
+                workflow.connect([
+                    (inputnode, coreg_ref_source_files, [('fmap', 'in2')]),
+                    (hmc_buffer, coreg_ref_source_files, [('hmc_xforms', 'in3')]),
+                ])  # fmt:skip
+            else:
+                workflow.connect([
+                    (fmapreg_buffer, coreg_ref_source_files, [('run2fmap_xfm', 'in2')]),
+                    (inputnode, coreg_ref_source_files, [('fmap_coeff', 'in3')]),
+                ])  # fmt:skip
+
+            if not dynamic_fieldmap and not run2fmap_xform:
                 workflow.connect([
                     (enhance_boldref_wf, fmapreg_wf, [
                         ('outputnode.bias_corrected_file', 'inputnode.target_ref'),
@@ -590,6 +641,7 @@ def init_bold_native_wf(
     *,
     bold_series: list[str],
     fieldmap_id: str | None = None,
+    dynamic_fieldmap: bool = False,
     jacobian: bool = False,
     omp_nthreads: int = 1,
     name: str = 'bold_native_wf',
@@ -622,6 +674,9 @@ def init_bold_native_wf(
     fieldmap_id
         ID of the fieldmap to use to correct this BOLD series. If :obj:`None`,
         no correction will be applied.
+    dynamic_fieldmap
+        Whether the fieldmap is a per-volume 4D field on the grid of the BOLD
+        series, rather than B-spline coefficients.
 
     Inputs
     ------
@@ -635,6 +690,8 @@ def init_bold_native_wf(
     run2fmap_xfm
         Affine transform mapping from BOLD reference space to the fieldmap
         space, if applicable.
+    fmap
+        Fieldmap in Hz, used only if ``dynamic_fieldmap``
     fmap_ref
         Fieldmap reference file
     fmap_coeff
@@ -714,6 +771,7 @@ def init_bold_native_wf(
                 'run2fmap_xfm',
                 'dummy_scans',
                 # Fieldmap fit
+                'fmap',
                 'fmap_ref',
                 'fmap_coeff',
             ],
@@ -807,7 +865,20 @@ def init_bold_native_wf(
         ]),
     ])  # fmt:skip
 
-    if fieldmap_id:
+    if fieldmap_id and dynamic_fieldmap:
+        # A dynamic fieldmap is on the grid of the BOLD series, one volume per frame,
+        # and is passed to the resampler as is.
+        workflow.connect([(inputnode, boldref_bold, [('fmap', 'fieldmap')])])
+
+        if jacobian:
+            fmap_grad = pe.Node(
+                EstimateGradient(), name='fmap_grad', mem_gb=3 * mem_gb['resampled']
+            )
+            workflow.connect([
+                (inputnode, fmap_grad, [('fmap', 'in_file')]),
+                (fmap_grad, boldref_bold, [('out_file', 'fieldmap_gradient')]),
+            ])  # fmt:skip
+    elif fieldmap_id:
         boldref_fmap = pe.Node(ReconstructFieldmap(inverse=[True]), name='boldref_fmap', mem_gb=1)
         workflow.connect([
             (inputnode, boldref_fmap, [
@@ -881,3 +952,22 @@ def _select_ref(sbref_files, boldref_files):
 
     refs = sbref_files or boldref_files
     return listify(refs)[0]
+
+
+def _mean_series(in_file):
+    """Average a 4D image over time."""
+    from pathlib import Path
+
+    import nibabel as nb
+    import numpy as np
+
+    img = nb.load(in_file)
+    data = np.asanyarray(img.dataobj, dtype='float32')
+    if data.ndim == 4:
+        data = data.mean(axis=-1)
+
+    header = img.header.copy()
+    header.set_data_dtype('float32')
+    out_file = Path(Path(in_file).name.split('.')[0] + '_mean.nii.gz').absolute()
+    img.__class__(data, img.affine, header).to_filename(out_file)
+    return str(out_file)

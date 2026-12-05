@@ -67,6 +67,7 @@ Before every release, unlisted contributors will be invited again to add their n
 | Tooley            | Ursula A.    |  | 0000-0001-6377-3885 | Department of Neuroscience, University of Pennsylvania, PA, USA                                                                              |
 | Urchs             | Sebastian    |  | 0000-0001-5504-8579 | Montreal Neurological Institute, McGill University                                                                                           |
 | Valabregue        | Romain       |  | 0000-0002-1814-9570 | CENIR, INSERM U1127, CNRS UMR 7225, UPMC Univ Paris 06 UMR S 1127, Institut du Cerveau et de la Moelle épinière, ICM, F-75013, Paris, France |
+| Van               | Andrew       | @vanandrew | 0000-0002-8787-0943 | Centile Bioscience                                                                                                                           |
 | Velasco           | Pablo        |  | 0000-0002-5749-6049 | Center for Brain Imaging, New York University                                                                                                |
 | Waller            | Lea          |  | 0000-0002-3239-6957 | Charite Universitatsmedizin Berlin, Germany                                                                                                  |
 | Wang              | Hao-Ting     |  | 0000-0003-4078-2038 | SIMEXP Lab, CRIUGM, University of Montréal, Montréal, Canada                                                                                 |
