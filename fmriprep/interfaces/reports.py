@@ -162,8 +162,10 @@ class SubjectSummary(SummaryInterface):
         bold_series = self.inputs.bold if isdefined(self.inputs.bold) else []
         bold_series = [s[0] if isinstance(s, list) else s for s in bold_series]
 
+        matches = (BIDS_NAME.search(series) for series in bold_series)
         counts = Counter(
-            BIDS_NAME.search(series).groupdict()['task_id'][5:] for series in bold_series
+            match['task_id'][5:] if match and match['task_id'] else '(unspecified)'
+            for match in matches
         )
 
         tasks = ''
