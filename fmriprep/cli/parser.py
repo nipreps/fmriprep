@@ -525,6 +525,13 @@ https://fmriprep.readthedocs.io/en/{currentv.base_version if is_release else 'la
             'in future releases.'
         ),
     )
+    g_conf.add_argument(
+        '--medic-boldref',
+        action='store',
+        default='mean-field',
+        choices=['mean-field', 'first-field', 'corrected-bold'],
+        help='Coregistration reference for runs corrected with MEDIC (temporary, for testing).',
+    )
 
     g_outputs = parser.add_argument_group('Options for modulating outputs')
     g_outputs.add_argument(
