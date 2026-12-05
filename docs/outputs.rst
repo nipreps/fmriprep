@@ -210,14 +210,16 @@ if fMRIPrep runs FreeSurfer, then there is a mutual dependency.
 When the output is on an NTFS drive mounted in WSL or a Linux container,
 native Windows tools may be unable to read FreeSurfer symbolic links such as
 ``lh.pial``, even when Linux tools can follow them. To archive the FreeSurfer
-outputs, run ``tar`` in the Linux environment where the links are readable::
+outputs, run ``tar`` in the Linux environment where the links are readable.
+Run this command from outside the fMRIPrep output directory::
 
-    tar -czf freesurfer.tar.gz -C <output-directory> sourcedata/freesurfer
+    tar -czf fmriprep-output.tar.gz -C <output-directory> .
 
-This command uses the default FreeSurfer location and stores links alongside
-their targets. If you supplied ``--fs-subjects-dir``, archive that directory
-instead. Extract and use the archive in a Linux environment that supports the
-stored links.
+This stores the full fMRIPrep output tree, including relative FreeSurfer links
+and their targets. If ``--fs-subjects-dir`` points outside the output directory,
+archive that directory separately. The archive can be transferred as a
+regular file. Extract it in a Linux environment that supports the stored
+links, since Windows tools may still fail to read the links after extraction.
 
 Functional derivatives
 ~~~~~~~~~~~~~~~~~~~~~~
