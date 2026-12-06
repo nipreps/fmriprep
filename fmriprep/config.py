@@ -648,6 +648,8 @@ class workflow(_Config):
     """The method by which to estimate T2*/S0 for multi-echo data"""
     hmc_method = 'mcflirt'
     """Head-motion correction estimator (hidden expert option): ``mcflirt`` or ``3dvolreg``."""
+    medic_boldref = 'mean-field'
+    """Coregistration reference for runs corrected with MEDIC (temporary, for testing)."""
 
 
 class loggers:

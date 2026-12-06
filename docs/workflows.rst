@@ -448,6 +448,47 @@ Details about the BIDS specification for field maps can be found at
 **NOTE** SDCFlows prefers ``B0FieldIdentifier``/``B0FieldSource`` and will use that
 to the exclusion of ``IntendedFor``, if it is present anywhere in the dataset.
 
+Dynamic fieldmaps (MEDIC)
+^^^^^^^^^^^^^^^^^^^^^^^^^
+Multi-echo BOLD runs with both magnitude and phase images can be corrected with
+MEDIC [Van2026]_, which estimates one fieldmap per volume from the phase of the
+BOLD series itself.
+The run must have at least two echoes, each with a ``part-mag`` and a ``part-phase``
+image with matching ``EchoTime``.
+*fMRIPrep* processes multi-echo runs with three or more echoes.
+For a run with two echoes, select one echo with ``--echo-idx``: MEDIC still
+estimates the fieldmaps from both echoes, and the selected echo is corrected.
+
+To use MEDIC, give every echo of both parts of a run the same ``B0FieldIdentifier``,
+unique to that run.
+Set ``B0FieldSource`` to that identifier on the ``part-mag`` images only, which are
+the images to correct.
+For example, for two runs::
+
+  sub-01/
+    func/
+      sub-01_task-rest_run-1_echo-1_part-mag_bold.json    {"B0FieldIdentifier": "medicrun1", "B0FieldSource": "medicrun1"}
+      sub-01_task-rest_run-1_echo-1_part-phase_bold.json  {"B0FieldIdentifier": "medicrun1"}
+      sub-01_task-rest_run-1_echo-2_part-mag_bold.json    {"B0FieldIdentifier": "medicrun1", "B0FieldSource": "medicrun1"}
+      sub-01_task-rest_run-1_echo-2_part-phase_bold.json  {"B0FieldIdentifier": "medicrun1"}
+      ...
+      sub-01_task-rest_run-2_echo-1_part-mag_bold.json    {"B0FieldIdentifier": "medicrun2", "B0FieldSource": "medicrun2"}
+      sub-01_task-rest_run-2_echo-1_part-phase_bold.json  {"B0FieldIdentifier": "medicrun2"}
+      sub-01_task-rest_run-2_echo-2_part-mag_bold.json    {"B0FieldIdentifier": "medicrun2", "B0FieldSource": "medicrun2"}
+      sub-01_task-rest_run-2_echo-2_part-phase_bold.json  {"B0FieldIdentifier": "medicrun2"}
+      ...
+
+Each volume's fieldmap is applied to that volume in the one-shot resampling of the
+BOLD series, along with head-motion correction.
+The fieldmap is on the grid of the BOLD series, so no fieldmap-to-BOLD registration
+is computed.
+The BOLD reference used for coregistration is corrected with the average of the
+fieldmaps, after aligning each one to the reference with the head-motion transforms.
+
+Intensities are not modulated by the Jacobian of the distortion by default; use
+``--force fmap-jacobian`` to enable it.
+To disable MEDIC, use ``--ignore medic``.
+
 For more detailed documentation on
 :abbr:`SDC (susceptibility-derived distortion correction)`
 routines, check on the `SDCFlows component <https://www.nipreps.org/sdcflows>`__.
@@ -669,6 +710,10 @@ References
 .. [Power2017] Power JD, Plitt M, Kundu P, Bandettini PA, Martin A (2017) Temporal interpolation alters
     motion in fMRI scans: Magnitudes and consequences for artifact detection. PLOS ONE 12(9): e0182939.
     doi:`10.1371/journal.pone.0182939 <https://doi.org/10.1371/journal.pone.0182939>`_.
+
+.. [Van2026] Van AN, Montez DF, Laumann TO, et al. (2026) Frame-wise multi-echo distortion
+    correction for superior functional MRI. Imaging Neuroscience 4.
+    doi:`10.1162/IMAG.a.1262 <https://doi.org/10.1162/IMAG.a.1262>`_.
 
 .. [Brett2001] Brett M, Leff AP, Rorden C, Ashburner J (2001) Spatial Normalization of Brain Images with
     Focal Lesions Using Cost Function Masking. NeuroImage 14(2)

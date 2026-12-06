@@ -378,7 +378,7 @@ def _build_parser(**kwargs):
         action='store',
         nargs='+',
         default=[],
-        choices=['fieldmaps', 'slicetiming', 'sbref', 't2w', 'flair', 'fmap-jacobian'],
+        choices=['fieldmaps', 'medic', 'slicetiming', 'sbref', 't2w', 'flair', 'fmap-jacobian'],
         help='Ignore selected aspects of the input dataset to disable corresponding '
         'parts of the workflow (a space delimited list)',
     )
@@ -524,6 +524,13 @@ https://fmriprep.readthedocs.io/en/{currentv.base_version if is_release else 'la
             'This option is an expert option and may be removed without notice '
             'in future releases.'
         ),
+    )
+    g_conf.add_argument(
+        '--medic-boldref',
+        action='store',
+        default='mean-field',
+        choices=['mean-field', 'first-field', 'corrected-bold'],
+        help='Coregistration reference for runs corrected with MEDIC (temporary, for testing).',
     )
 
     g_outputs = parser.add_argument_group('Options for modulating outputs')
