@@ -41,7 +41,7 @@ dependencies = [
     "sdcflows >= 2.17.1",
     "smriprep @ git+https://github.com/nipreps/smriprep@master",
     "tedana >= 26.0.0",
-    "templateflow >= 25.0",
+    "templateflow >= 26.0.0rc1",
     "transforms3d >= 0.4.2",
     "toml >= 0.10",
     "codecarbon >= 2.7.0",
