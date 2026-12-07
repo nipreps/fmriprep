@@ -101,6 +101,43 @@ def test_bold_apply_wf_hmc_method(bids_root, monkeypatch, hmc_method, interface)
 
     motion_params = wf.get_node('bold_confounds_wf.motion_params')
     assert isinstance(motion_params.interface, interface)
-    metadata = wf.get_node('bold_confounds_wf.merge_confound_metadata').inputs.in4
+    metadata = wf.get_node('bold_confounds_wf.merge_confound_metadata').inputs.in2
     assert 'left-right' in metadata['trans_x']['Description']
     assert metadata['trans_x']['Method'] == hmc_method
+
+
+@pytest.mark.parametrize('level', ['resampling', 'full'])
+def test_bold_apply_wf_confounds_level(bids_root, monkeypatch, level):
+    """Cheap confounds are written at every level; CompCor only at full."""
+    img = nb.Nifti1Image(np.zeros((10, 10, 10, 10)), np.eye(4))
+    bold_series = [str(bids_root / 'sub-01' / 'func' / 'sub-01_task-rest_run-1_bold.nii.gz')]
+    img.to_filename(bold_series[0])
+    img.to_filename(bids_root / 'sub-01' / 'func' / 'sub-01_task-rest_run-1_sbref.nii.gz')
+
+    with mock_config(bids_dir=bids_root):
+        monkeypatch.setattr(config.workflow, 'level', level)
+        wf = init_bold_apply_wf(bold_series=bold_series)
+
+    assert wf.get_node('bold_confounds_wf') is not None
+    assert wf.get_node('ds_confounds') is not None
+    assert wf.get_node('bold_confound_masks_wf') is not None
+    assert wf.get_node('merge_confounds') is not None
+    assert (wf.get_node('bold_compcor_wf') is not None) == (level == 'full')
+    reportlet = wf.get_node('bold_confounds_wf.ds_report_conf_corr')
+    assert reportlet.inputs.base_directory
+    if level == 'resampling':
+        desc = wf.visit_desc()
+        assert '0.99' in desc
+        assert 'CompCor' not in desc
+    else:
+        desc = wf.visit_desc()
+        order = [
+            desc.find(text)
+            for text in (
+                'For confound estimation, CSF, WM',
+                'Several confounding time-series',
+                'a set of physiological regressors',
+            )
+        ]
+        assert -1 not in order
+        assert order == sorted(order)

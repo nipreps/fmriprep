@@ -609,6 +609,20 @@ CIFTI-2 file.
 
 Confounds estimation
 ~~~~~~~~~~~~~~~~~~~~
+:py:func:`~fmriprep.workflows.bold.confounds.init_bold_confound_masks_wf`
+
+.. workflow::
+    :graph2use: colored
+    :simple_form: yes
+
+    from fmriprep.workflows.bold.confounds import init_bold_confound_masks_wf
+    wf = init_bold_confound_masks_wf(mem_gb=1)
+
+The ``init_bold_confound_masks_wf`` workflow builds the CSF, WM, CSF+WM and crown masks
+in BOLD space.
+Both confounds workflows below read these masks.
+At ``--level resampling`` it feeds only ``init_bold_confs_wf``.
+
 :py:func:`~fmriprep.workflows.bold.confounds.init_bold_confs_wf`
 
 .. workflow::
@@ -621,18 +635,35 @@ Confounds estimation
         mem_gb=1,
         metadata={"RepetitionTime": 2.0,
                   "SliceTiming": [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]},
-        regressors_all_comps=False,
         regressors_dvars_th=1.5,
         regressors_fd_th=0.5,
     )
 
-Given a motion-corrected fMRI, a brain mask, ``mcflirt`` movement parameters and a
-segmentation, the ``discover_wf`` sub-workflow calculates potential
+Given a motion-corrected fMRI, a brain mask, motion parameters and the
+tissue masks, the ``discover_wf`` sub-workflow calculates potential
 confounds per volume.
 
 Calculated confounds include the mean global signal, mean tissue class signal,
-tCompCor, aCompCor, Frame-wise Displacement, 6 motion parameters, DVARS, and
-spike regressors.
+Frame-wise Displacement, 6 motion parameters, DVARS, and spike regressors.
+
+:py:func:`~fmriprep.workflows.bold.confounds.init_bold_compcor_wf`
+
+.. workflow::
+    :graph2use: colored
+    :simple_form: yes
+
+    from fmriprep.workflows.bold.confounds import init_bold_compcor_wf
+    wf = init_bold_compcor_wf(
+        mem_gb=1,
+        metadata={},
+        regressors_all_comps=False,
+    )
+
+The ``init_bold_compcor_wf`` workflow calculates tCompCor, aCompCor and crown (edge)
+CompCor regressors from the masks of ``init_bold_confound_masks_wf`` and the BOLD mask.
+It runs only at ``--level full``.
+It outputs only the CompCor columns; ``init_bold_apply_wf`` merges them with the
+table of ``init_bold_confs_wf`` into the confounds file.
 
 .. _bold_t2s:
 
