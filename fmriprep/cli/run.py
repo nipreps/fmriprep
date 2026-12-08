@@ -129,9 +129,8 @@ def main():
 
     # Sentry tracking
     if sentry_sdk is not None:
-        with sentry_sdk.configure_scope() as scope:
-            scope.set_tag('run_uuid', config.execution.run_uuid)
-            scope.set_tag('npart', len(config.execution.participant_label))
+        sentry_sdk.set_tag('run_uuid', config.execution.run_uuid)
+        sentry_sdk.set_tag('npart', len(config.execution.participant_label))
         sentry_sdk.add_breadcrumb(message='fMRIPrep started', level='info')
         sentry_sdk.capture_message('fMRIPrep started', level='info')
 

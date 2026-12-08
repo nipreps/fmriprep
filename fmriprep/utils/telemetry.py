@@ -77,16 +77,15 @@ def sentry_setup():
         environment=environment,
         before_send=before_send,
     )
-    with sentry_sdk.configure_scope() as scope:
-        for k, v in config.get(flat=True).items():
-            scope.set_tag(k, v)
+    for k, v in config.get(flat=True).items():
+        sentry_sdk.set_tag(k, v)
 
 
 def process_crashfile(crashfile):
     """Parse the contents of a crashfile and submit sentry messages."""
     crash_info = read_crashfile(str(crashfile))
-    with sentry_sdk.push_scope() as scope:
-        scope.level = 'fatal'
+    with sentry_sdk.new_scope() as scope:
+        scope.set_level('fatal')
 
         # Extract node name
         node_name = crash_info.pop('node').split('.')[-1]
