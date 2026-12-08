@@ -52,6 +52,7 @@ class ResampleSeriesInputSpec(TraitedSpec):
     fieldmap_gradient = traits.Either(
         File(exists=True),
         'estimate',
+        requires=['fieldmap'],
         desc='Fieldmap gradient (Hz/mm) in the space of fieldmap. '
         'For 3D fieldmaps, this should be sampled into the reference space; '
         'For 4D fieldmaps, use the string "estimate" to estimate the gradient '
@@ -95,10 +96,20 @@ class ResampleSeries(SimpleInterface):
 
         source = nb.load(self.inputs.in_file)
         target = nb.load(self.inputs.ref_file)
-        fieldmap = nb.load(self.inputs.fieldmap) if self.inputs.fieldmap else None
-        fieldmap_gradient = (
-            nb.load(self.inputs.fieldmap_gradient) if self.inputs.fieldmap_gradient else None
-        )
+        if self.inputs.fieldmap:
+            fieldmap = nb.load(self.inputs.fieldmap)
+            match self.inputs.fieldmap_gradient:
+                case 'estimate':
+                    fieldmap_gradient = 'estimate'
+                case str():
+                    fieldmap_gradient = nb.load(self.inputs.fieldmap_gradient)
+                case _:
+                    fieldmap_gradient = None
+
+            # fieldmap_space == 'source' is a proxy for dynamic
+            fieldmap_space = 'source' if fieldmap.ndim == 4 else 'target'
+        else:
+            fieldmap, fieldmap_gradient, fieldmap_space = None, None, 'target'
 
         nvols = source.shape[3] if source.ndim > 3 else 1
 
@@ -121,7 +132,7 @@ class ResampleSeries(SimpleInterface):
             fieldmap=fieldmap,
             pe_info=pe_info,
             fieldmap_gradient=fieldmap_gradient,
-            fieldmap_space='volume' if fieldmap is not None and fieldmap.ndim == 4 else 'target',
+            fieldmap_space=fieldmap_space,
             nthreads=self.inputs.num_threads,
             output_dtype=self.inputs.output_data_type,
             order=self.inputs.order,
