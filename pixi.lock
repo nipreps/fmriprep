@@ -1019,6 +1019,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/6f/b5/d69912134db6809ee323ffea0125ffe860653bc76abb84f3136bc0fece44/indexed_gzip-1.10.3-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/72/b8/b864503789ef5c58597d2a7b4adbee62c26440ab1e682581fc6838df8947/pydantic-2.14.3-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/76/01/537ff4461c1309ae00d582b4434ef4333c5eda9c0ee35dbbc98af7f12be3/migas-0.5.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/76/8f/5901cde1985f92a993c39a15475b259f46590ecc33c4cdf8103b188b440b/pybids-0.22.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/7b/c1/9be4e1a8a30db8729a86628073910e56f85aaf8a659e053f376a2e6ea5a8/tzlocal-5.4.5-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/7b/f6/9a9049cfa3b00073c632a437ba85b7d81c787bdeded80cd3dd295089a20a/patool-4.1.0-py2.py3-none-any.whl
@@ -1042,7 +1043,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/95/81/314320aeffd88dadeac553ff9eb10f54507ab41deccd0c69f6221d254a0a/puremagic-2.2.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/9c/42/7703bd45b62fecd44cd7d3495423097e2f7d28bc2e99e7c1af68892ab157/pycountry-26.2.16-py3-none-any.whl
-      - pypi: https://files.pythonhosted.org/packages/9d/6a/43827cf9d1e70c0c3d916b8d139f2ff07501a8adadd8585e432af0bb7db4/migas-0.4.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/9e/4f/6d93620cf4c7f642a8fb85fef8b6e30a24764ef99774026550291dea6fdd/nilearn-0.14.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/9f/54/441e49f2a9fc8634ffcc5dae15c1cbe94f25bfdc66b5bd326dc24f8c54fe/botocore-0.76.0.tar.gz
       - pypi: https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl
@@ -6590,7 +6590,7 @@ packages:
   - transforms3d>=0.4.2
   - coverage[toml]>=7.6.2 ; extra == 'all'
   - fuzzywuzzy ; extra == 'all'
-  - migas>=0.4.0 ; extra == 'all'
+  - migas>=0.5.1 ; extra == 'all'
   - pydot>=1.2.3 ; extra == 'all'
   - pytest-cov>=6.0.0 ; extra == 'all'
   - pytest-env>=1.1.4 ; extra == 'all'
@@ -6603,7 +6603,7 @@ packages:
   - sphinx>=5 ; extra == 'all'
   - datalad ; extra == 'container'
   - datalad-osf ; extra == 'container'
-  - migas>=0.4.0 ; extra == 'container'
+  - migas>=0.5.1 ; extra == 'container'
   - sentry-sdk>=2.13.0 ; extra == 'container'
   - pre-commit ; extra == 'dev'
   - ruff ; extra == 'dev'
@@ -6618,7 +6618,7 @@ packages:
   - duecredit ; extra == 'duecredit'
   - fuzzywuzzy ; extra == 'maint'
   - python-levenshtein ; extra == 'maint'
-  - migas>=0.4.0 ; extra == 'telemetry'
+  - migas>=0.5.1 ; extra == 'telemetry'
   - sentry-sdk>=2.13.0 ; extra == 'telemetry'
   - coverage[toml]>=7.6.2 ; extra == 'test'
   - pytest-cov>=6.0.0 ; extra == 'test'
@@ -7768,6 +7768,19 @@ packages:
   - typing-inspection>=0.4.4
   - email-validator>=2.0.0 ; extra == 'email'
   - tzdata ; sys_platform == 'win32' and extra == 'timezone'
+  requires_python: '>=3.10'
+- pypi: https://files.pythonhosted.org/packages/76/01/537ff4461c1309ae00d582b4434ef4333c5eda9c0ee35dbbc98af7f12be3/migas-0.5.1-py3-none-any.whl
+  name: migas
+  version: 0.5.1
+  sha256: 3622fc9eae580794f2a53b7c0113d990f1e7d19098e3b7630c28d5a3abd20a5d
+  requires_dist:
+  - ci-info
+  - pre-commit ; extra == 'dev'
+  - ruff ; extra == 'dev'
+  - looseversion ; extra == 'test'
+  - pytest ; extra == 'test'
+  - pytest-cov ; extra == 'test'
+  - requests ; extra == 'test'
   requires_python: '>=3.10'
 - pypi: https://files.pythonhosted.org/packages/76/8f/5901cde1985f92a993c39a15475b259f46590ecc33c4cdf8103b188b440b/pybids-0.22.0-py3-none-any.whl
   name: pybids
