@@ -27,19 +27,14 @@ from .. import config
 
 def main():
     """Entry point."""
-    import gc
-    import sys
-    from multiprocessing import Manager, Process
-    from os import EX_SOFTWARE
-    from pathlib import Path
+    from contextlib import nullcontext
 
-    from ..utils.bids import write_bidsignore, write_derivative_description
     from .parser import parse_args
-    from .workflow import build_workflow
 
     parse_args()
 
     # Code Carbon
+    carbon_tracker = None
     if config.execution.track_carbon:
         from codecarbon import OfflineEmissionsTracker
 
@@ -51,10 +46,10 @@ def main():
         config.loggers.workflow.log(25, f'Using country_iso_code: {country_iso_code}')
         config.loggers.workflow.log(25, f'Saving logs at: {codecarbon_log_dir}')
 
-        tracker = OfflineEmissionsTracker(
+        carbon_tracker = OfflineEmissionsTracker(
             output_dir=codecarbon_log_dir, country_iso_code=country_iso_code
         )
-        tracker.start()
+        carbon_tracker.start()
 
     if 'pdb' in config.execution.debug:
         from fmriprep.utils.debug import setup_exceptionhook
@@ -63,13 +58,29 @@ def main():
         config.nipype.plugin = 'Linear'
 
     sentry_sdk = None
+    telemetry_tracker = nullcontext()
     if not config.execution.notrack and not config.execution.debug:
         import sentry_sdk
 
         from ..utils.telemetry import sentry_setup, setup_migas
 
         sentry_setup()
-        setup_migas(init_ping=True)
+        telemetry_tracker = setup_migas(init_ping=True)
+
+    with telemetry_tracker:
+        _run(sentry_sdk=sentry_sdk, carbon_tracker=carbon_tracker)
+
+
+def _run(*, sentry_sdk, carbon_tracker):
+    """Build and run the workflow, then exit with its status."""
+    import gc
+    import sys
+    from multiprocessing import Manager, Process
+    from os import EX_SOFTWARE
+    from pathlib import Path
+
+    from ..utils.bids import write_bidsignore, write_derivative_description
+    from .workflow import build_workflow
 
     # CRITICAL Save the config to a file. This is necessary because the execution graph
     # is built as a separate process to keep the memory footprint low. The most
@@ -202,7 +213,7 @@ def main():
     finally:
         # Code Carbon
         if config.execution.track_carbon:
-            emissions: float = tracker.stop()
+            emissions: float = carbon_tracker.stop()
             config.loggers.workflow.log(25, 'CodeCarbon tracker has stopped.')
             config.loggers.workflow.log(25, f'Saving logs at: {config.execution.log_dir}')
             config.loggers.workflow.log(25, f'Carbon emissions: {emissions} kg')
