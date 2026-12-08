@@ -77,7 +77,7 @@ container = [
     "datalad-osf",
 ]
 telemetry = [
-    "migas >= 0.4.0",
+    "migas >= 0.5.1",
     "sentry-sdk >= 2.13.0",
 ]
 test = [
