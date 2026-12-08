@@ -37,7 +37,6 @@ from sdcflows.workflows.apply.registration import init_coeff2epi_wf
 from ... import config
 from ...interfaces.resampling import (
     DistortionParameters,
-    EstimateGradient,
     ReconstructFieldmap,
     ReconstructGradient,
     ResampleSeries,
@@ -603,13 +602,7 @@ def init_bold_fit_wf(
             )
 
             if jacobian:
-                bold_fmap_grad = pe.Node(
-                    EstimateGradient(), name='bold_fmap_grad', mem_gb=3 * mem_gb['resampled']
-                )
-                workflow.connect([
-                    (inputnode, bold_fmap_grad, [('fmap', 'in_file')]),
-                    (bold_fmap_grad, corrected_bold, [('out_file', 'fieldmap_gradient')]),
-                ])  # fmt:skip
+                corrected_bold.inputs.fieldmap_gradient = 'estimate'
 
             workflow.connect([
                 (hmcref_buffer, corrected_bold, [
@@ -656,11 +649,7 @@ def init_bold_fit_wf(
             skullstrip_bold_wf = init_skullstrip_bold_wf()
 
             if jacobian and dynamic_fieldmap:
-                boldref_grad = pe.Node(EstimateGradient(), name='boldref_grad', mem_gb=1)
-                workflow.connect([
-                    (boldref_fmap, boldref_grad, [('out_file', 'in_file')]),
-                    (boldref_grad, unwarp_boldref, [('out_file', 'fieldmap_gradient')]),
-                ])  # fmt:skip
+                unwarp_boldref.inputs.fieldmap_gradient = 'estimate'
             elif jacobian:
                 boldref_grad = pe.Node(
                     ReconstructGradient(inverse=[True]), name='boldref_grad', mem_gb=1
@@ -1019,13 +1008,7 @@ def init_bold_native_wf(
         workflow.connect([(inputnode, boldref_bold, [('fmap', 'fieldmap')])])
 
         if jacobian:
-            fmap_grad = pe.Node(
-                EstimateGradient(), name='fmap_grad', mem_gb=3 * mem_gb['resampled']
-            )
-            workflow.connect([
-                (inputnode, fmap_grad, [('fmap', 'in_file')]),
-                (fmap_grad, boldref_bold, [('out_file', 'fieldmap_gradient')]),
-            ])  # fmt:skip
+            boldref_bold.inputs.fieldmap_gradient = 'estimate'
     elif fieldmap_id:
         boldref_fmap = pe.Node(ReconstructFieldmap(inverse=[True]), name='boldref_fmap', mem_gb=1)
         workflow.connect([

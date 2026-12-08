@@ -8,7 +8,6 @@ from nibabel.volumeutils import shape_zoom_affine
 from nipype.pipeline import engine as pe
 
 from fmriprep.interfaces.resampling import (
-    EstimateGradient,
     ReconstructFieldmap,
     ReconstructGradient,
     ResampleSeries,
@@ -427,12 +426,11 @@ def test_ResampleSeries_dynamic_jacobian(tmp_path):
         tmp_path / 'fmap.nii.gz'
     )
 
-    gradient = EstimateGradient(in_file=str(tmp_path / 'fmap.nii.gz')).run(cwd=tmp_path)
     result = ResampleSeries(
         in_file=str(tmp_path / 'bold.nii.gz'),
         ref_file=str(tmp_path / 'bold.nii.gz'),
         fieldmap=str(tmp_path / 'fmap.nii.gz'),
-        fieldmap_gradient=gradient.outputs.out_file,
+        fieldmap_gradient='estimate',
         pe_dir='j',
         ro_time=0.05,
         order=1,
@@ -467,14 +465,11 @@ def test_ResampleSeries_dynamic_jacobian_reoriented(tmp_path, pe_dir):
     ):
         nb.Nifti1Image(data[flip], affine).to_filename(tmp_path / f'bold_{name}.nii.gz')
         nb.Nifti1Image(fields[flip], affine).to_filename(tmp_path / f'fmap_{name}.nii.gz')
-        gradient = EstimateGradient(in_file=str(tmp_path / f'fmap_{name}.nii.gz')).run(
-            cwd=tmp_path
-        )
         result = ResampleSeries(
             in_file=str(tmp_path / f'bold_{name}.nii.gz'),
             ref_file=str(tmp_path / 'ref.nii.gz'),
             fieldmap=str(tmp_path / f'fmap_{name}.nii.gz'),
-            fieldmap_gradient=gradient.outputs.out_file,
+            fieldmap_gradient='estimate',
             pe_dir=code,
             ro_time=0.05,
             order=1,
@@ -502,12 +497,11 @@ def test_ResampleSeries_static_estimated_gradient(tmp_path):
 
     outputs = {}
     for name in ('fmap3d', 'fmap4d'):
-        gradient = EstimateGradient(in_file=str(tmp_path / f'{name}.nii.gz')).run(cwd=tmp_path)
         result = ResampleSeries(
             in_file=str(tmp_path / 'bold.nii.gz'),
             ref_file=str(tmp_path / 'bold.nii.gz'),
             fieldmap=str(tmp_path / f'{name}.nii.gz'),
-            fieldmap_gradient=gradient.outputs.out_file,
+            fieldmap_gradient='estimate',
             pe_dir='j-',
             ro_time=0.05,
             order=1,

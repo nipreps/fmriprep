@@ -8,7 +8,6 @@ from nipype.pipeline.engine.utils import generate_expanded_graph
 from niworkflows.utils.testing import generate_bids_skeleton
 
 from .... import config
-from ....interfaces.resampling import EstimateGradient
 from ....utils.bids import collect_func_derivatives, dismiss_echo, extract_entities
 from ....utils.testing import write_derivatives
 from ...tests import mock_config
@@ -267,13 +266,8 @@ def test_bold_volumetric_resample_dynamic(dynamic_fieldmap: bool, jacobian: bool
     if dynamic_fieldmap:
         inputnode, resample = wf.get_node('inputnode'), wf.get_node('resample')
         assert ('fmap', 'fieldmap') in wf._graph.get_edge_data(inputnode, resample)['connect']
-    if dynamic_fieldmap and jacobian:
-        # Its gradient is estimated on its own grid
-        fmap_grad = wf.get_node('fmap_grad')
-        assert isinstance(fmap_grad.interface, EstimateGradient)
-        assert ('out_file', 'fieldmap_gradient') in wf._graph.get_edge_data(fmap_grad, resample)[
-            'connect'
-        ]
+        if jacobian:
+            assert resample.inputs.jacobian == 'estimate'
 
 
 @pytest.mark.parametrize('jacobian', [True, False])
