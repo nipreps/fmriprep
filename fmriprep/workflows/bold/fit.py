@@ -425,8 +425,8 @@ def init_bold_fit_wf(
     if fieldmap_id and dynamic_fieldmap:
         # The dynamic fieldmap is on the grid of the BOLD series, one volume per frame,
         # each at the head position of its frame. Move each frame's field into boldref
-        # space with the head-motion transforms, then average them or select the first
-        # frame after the dummy scans.
+        # space with the head-motion transforms, then average them, select the first
+        # frame after the dummy scans, or average the early frames with little motion.
         config.loggers.workflow.info(
             'Stage 3: Dynamic fieldmap on the BOLD grid - skipping registration'
         )
@@ -444,6 +444,16 @@ def init_bold_fit_wf(
                 mem_gb=mem_gb['resampled'],
             )
             workflow.connect([(hmcref_buffer, boldref_fmap, [('dummy_scans', 'index')])])
+        elif medic_boldref == 'early-field':
+            boldref_fmap = pe.Node(
+                niu.Function(function=_early_mean_series, output_names=['out_file']),
+                name='boldref_fmap',
+                mem_gb=mem_gb['resampled'],
+            )
+            workflow.connect([
+                (hmcref_buffer, boldref_fmap, [('dummy_scans', 'skip_vols')]),
+                (hmc_buffer, boldref_fmap, [('hmc_xforms', 'hmc_xforms')]),
+            ])  # fmt:skip
         else:
             boldref_fmap = pe.Node(
                 niu.Function(function=_mean_series, output_names=['out_file']),
@@ -1112,6 +1122,70 @@ def _mean_series(in_file, skip_vols=0):
     header = img.header.copy()
     header.set_data_dtype('float32')
     out_file = Path(Path(in_file).name.split('.')[0] + '_mean.nii.gz').absolute()
+    img.__class__(data, img.affine, header).to_filename(out_file)
+    return str(out_file)
+
+
+def _early_mean_series(in_file, hmc_xforms, skip_vols=0, n_vols=30, max_rmsd=0.5):
+    """Average the early volumes of a 4D image that stay close to the first one.
+
+    The window holds the ``n_vols`` volumes after the first ``skip_vols``.
+    The first volume of the window is the base. Each volume is scored by the RMS
+    displacement of its head position from that of the base, over a sphere of
+    80 mm radius at the center of the image (as FSL's ``rmsdiff``), using the
+    head-motion transforms in ``hmc_xforms``. Volumes displaced by more than
+    ``max_rmsd`` mm are dropped, and the rest are averaged. The base volume is
+    always kept. If ``skip_vols`` leaves no volumes, the window starts at the
+    first volume.
+
+    A 3D image is returned as is.
+    """
+    from pathlib import Path
+
+    import nibabel as nb
+    import nitransforms as nt
+    import numpy as np
+    from nipype import logging
+
+    img = nb.load(in_file)
+    if img.ndim < 4:
+        return in_file
+
+    n_total = img.shape[-1]
+    start = int(skip_vols or 0)
+    start = start if start < n_total else 0
+    stop = min(start + int(n_vols), n_total)
+
+    matrices = nt.linear.load(hmc_xforms).matrix
+    if matrices.ndim == 2:
+        matrices = matrices[np.newaxis]
+    if matrices.shape[0] != n_total:
+        raise ValueError(
+            f'{matrices.shape[0]} head-motion transforms for {n_total} volumes in {in_file}'
+        )
+
+    # Displacement of each volume of the window from the base, in RAS+ mm
+    diff = matrices[start:stop] @ np.linalg.inv(matrices[start]) - np.eye(4)
+    center = img.affine @ np.append(0.5 * (np.array(img.shape[:3]) - 1), 1)
+    rot = diff[:, :3, :3]
+    trans = diff[:, :3, 3] + rot @ center[:3]
+    radius = 80.0
+    rmsd = np.sqrt(
+        np.sum(trans**2, axis=1)
+        + np.trace(rot.transpose(0, 2, 1) @ rot, axis1=1, axis2=2) * radius**2 / 5
+    )
+
+    keep = np.flatnonzero(rmsd <= max_rmsd)
+    window = np.asanyarray(img.dataobj[..., start:stop], dtype='float32')
+    data = window[..., keep].mean(axis=-1)
+    logging.getLogger('nipype.workflow').info(
+        f'Averaged {keep.size} of {stop - start} fieldmaps from volume {start} '
+        f'(RMS displacement from volume {start} at most {max_rmsd} mm)'
+    )
+
+    header = img.header.copy()
+    header.set_data_dtype('float32')
+    out_file = Path(Path(in_file).name.split('.')[0] + '_earlymean.nii.gz').absolute()
     img.__class__(data, img.affine, header).to_filename(out_file)
     return str(out_file)
 

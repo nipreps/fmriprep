@@ -15,6 +15,7 @@ from ...tests import mock_config
 from ...tests.layouts import get_layout
 from ..apply import init_bold_volumetric_resample_wf
 from ..fit import (
+    _early_mean_series,
     _mean_series,
     _select_volume,
     get_sbrefs,
@@ -318,7 +319,9 @@ def test_bold_dynamic_jacobian(bids_root: Path, jacobian: bool):
 
 @pytest.mark.parametrize('sbref', [True, False])
 @pytest.mark.parametrize('jacobian', [True, False])
-@pytest.mark.parametrize('medic_boldref', ['mean-field', 'first-field', 'corrected-bold'])
+@pytest.mark.parametrize(
+    'medic_boldref', ['mean-field', 'first-field', 'early-field', 'corrected-bold']
+)
 def test_bold_fit_medic_boldref(
     bids_root: Path, monkeypatch, medic_boldref: str, jacobian: bool, sbref: bool
 ):
@@ -349,7 +352,9 @@ def test_bold_fit_medic_boldref(
         return wf._graph.get_edge_data(wf.get_node(src), wf.get_node(dst))['connect']
 
     fmap_reduce = wf.get_node('boldref_fmap').inputs.function_str
-    reducer = '_select_volume' if medic_boldref == 'first-field' else '_mean_series'
+    reducer = {'first-field': '_select_volume', 'early-field': '_early_mean_series'}.get(
+        medic_boldref, '_mean_series'
+    )
     assert f'def {reducer}(' in fmap_reduce
 
     corrected = medic_boldref == 'corrected-bold'
@@ -381,6 +386,9 @@ def test_bold_fit_medic_boldref(
         assert ('boldref', 'sdc_boldref') in edge('hmcref_buffer', 'outputnode')
     if medic_boldref == 'first-field':
         assert ('dummy_scans', 'index') in edge('hmcref_buffer', 'boldref_fmap')
+    if medic_boldref == 'early-field':
+        assert ('dummy_scans', 'skip_vols') in edge('hmcref_buffer', 'boldref_fmap')
+        assert ('hmc_xforms', 'hmc_xforms') in edge('hmc_buffer', 'boldref_fmap')
 
 
 def test_select_volume(tmp_path: Path, monkeypatch):
@@ -403,6 +411,61 @@ def test_select_volume(tmp_path: Path, monkeypatch):
 
     volume = str(tmp_path / 'volume.nii.gz')
     assert _select_volume(volume, 2) == volume
+
+
+def test_early_mean_series(tmp_path: Path, monkeypatch):
+    """Early volumes close to the first one after the dummy scans are averaged."""
+    import nitransforms as nt
+
+    monkeypatch.chdir(tmp_path)
+    n_vols = 8
+    data = np.arange(2 * 3 * 4 * n_vols, dtype='int16').reshape((2, 3, 4, n_vols))
+    affine = np.diag([2.0, 2.0, 3.0, 1.0])
+    nb.Nifti1Image(data, affine).to_filename(tmp_path / 'series.nii.gz')
+    nb.Nifti1Image(data[..., 0], affine).to_filename(tmp_path / 'volume.nii.gz')
+
+    # Head positions: volumes 3 and 5 move 1 mm, volume 6 rotates 2 degrees
+    matrices = np.tile(np.eye(4), (n_vols, 1, 1))
+    matrices[:, 0, 3] = 0.1
+    matrices[3, 0, 3] = 1.1
+    matrices[5, 1, 3] = 1.0
+    angle = np.deg2rad(2.0)
+    matrices[6, :2, :2] = [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
+    xfm_file = tmp_path / 'hmc.txt'
+    nt.linear.LinearTransformsMapping(matrices).to_filename(xfm_file, fmt='itk')
+
+    def early_mean(**kwargs):
+        return nb.load(
+            _early_mean_series(str(tmp_path / 'series.nii.gz'), str(xfm_file), **kwargs)
+        )
+
+    # Volume 0 is a dummy scan; volume 1 is the base
+    mean = early_mean(skip_vols=1, n_vols=30)
+    assert mean.shape == (2, 3, 4)
+    assert mean.get_data_dtype() == np.float32
+    assert np.allclose(mean.affine, affine)
+    assert np.allclose(mean.get_fdata(), data[..., [1, 2, 4, 7]].mean(axis=-1))
+
+    # The window is limited to n_vols volumes
+    window = early_mean(skip_vols=1, n_vols=3)
+    assert np.allclose(window.get_fdata(), data[..., [1, 2]].mean(axis=-1))
+
+    # A looser threshold keeps the translated volumes, but not the rotated one
+    loose = early_mean(skip_vols=1, max_rmsd=1.2)
+    assert np.allclose(loose.get_fdata(), data[..., [1, 2, 3, 4, 5, 7]].mean(axis=-1))
+
+    # If skip_vols leaves no volumes, the window starts at the first volume
+    assert np.allclose(
+        early_mean(skip_vols=n_vols).get_fdata(), data[..., [0, 1, 2, 4, 7]].mean(axis=-1)
+    )
+
+    volume = str(tmp_path / 'volume.nii.gz')
+    assert _early_mean_series(volume, str(xfm_file)) == volume
+
+    # The transforms must match the volumes
+    nt.linear.LinearTransformsMapping(matrices[:-1]).to_filename(tmp_path / 'short.txt', fmt='itk')
+    with pytest.raises(ValueError, match='head-motion transforms'):
+        _early_mean_series(str(tmp_path / 'series.nii.gz'), str(tmp_path / 'short.txt'))
 
 
 def test_mean_series(tmp_path: Path, monkeypatch):

@@ -367,6 +367,7 @@ def test_hmc_flag(tmp_path, minimal_bids, args, expected):
         ([], 'mean-field'),
         (['--medic-boldref', 'mean-field'], 'mean-field'),
         (['--medic-boldref', 'first-field'], 'first-field'),
+        (['--medic-boldref', 'early-field'], 'early-field'),
         (['--medic-boldref', 'corrected-bold'], 'corrected-bold'),
     ],
 )

@@ -529,7 +529,7 @@ https://fmriprep.readthedocs.io/en/{currentv.base_version if is_release else 'la
         '--medic-boldref',
         action='store',
         default='mean-field',
-        choices=['mean-field', 'first-field', 'corrected-bold'],
+        choices=['mean-field', 'first-field', 'early-field', 'corrected-bold'],
         help='Coregistration reference for runs corrected with MEDIC (temporary, for testing).',
     )
 
