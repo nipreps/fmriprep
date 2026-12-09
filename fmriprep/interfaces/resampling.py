@@ -5,7 +5,7 @@ import nitransforms as nt
 import nitransforms.resampling
 import numpy as np
 from nipost import load_transforms, reconstruct_fieldmap, resample_image
-from nipost.epi import ensure_positive_cosines, get_trt
+from nipost.epi import get_trt
 from nipost.fieldmap import reconstruct_gradient
 from nipype import logging
 from nipype.interfaces.base import (
@@ -103,12 +103,7 @@ class ResampleSeries(SimpleInterface):
         if pe_dir and ro_time:
             pe_axis = 'ijk'.index(pe_dir[0])
             pe_flip = pe_dir.endswith('-')
-
-            # Nitransforms displacements are positive
-            source, axcodes = ensure_positive_cosines(source)
-            axis_flip = axcodes[pe_axis] in 'LPI'
-
-            pe_info = [(pe_axis, -ro_time if (axis_flip ^ pe_flip) else ro_time)] * nvols
+            pe_info = [(pe_axis, -ro_time if pe_flip else ro_time)] * nvols
 
         resampled = resample_image(
             source=source,
