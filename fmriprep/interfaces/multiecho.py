@@ -52,7 +52,12 @@ class T2SMapInputSpec(CommandLineInputSpec):
         desc='multi-echo BOLD EPIs',
     )
     echo_times = traits.List(
-        traits.Float, argstr='-e %s', position=2, mandatory=True, minlen=3, desc='echo times'
+        traits.Float,
+        argstr='-e %s',
+        position=2,
+        mandatory=True,
+        minlen=3,
+        desc='echo times, in seconds',
     )
     mask_file = File(argstr='--mask %s', position=3, desc='mask file', exists=True)
     fittype = traits.Enum(
@@ -68,10 +73,21 @@ class T2SMapInputSpec(CommandLineInputSpec):
             'monoexponential model is fit to the raw data.'
         ),
     )
-    n_exclude = traits.Int(
+    n_exclude = traits.Range(
+        low=0,
         argstr='--exclude 0:%d',
         position=5,
-        desc='Number of volumes from the beginning of the run to exclude from T2*/S0 estimation.',
+        desc=(
+            'Number of volumes from the beginning of the run to exclude from T2*/S0 estimation. '
+            'If 0, no volumes are excluded and ``--exclude`` is not passed to t2smap.'
+        ),
+    )
+    interpolate_failing_voxels = traits.Bool(
+        argstr='--interpolate-failing-voxels',
+        desc=(
+            'Replace T2*/S0 values in voxels where the curvefit fit failed with values '
+            'interpolated from neighboring voxels. Only used with curvefit.'
+        ),
     )
 
 
@@ -97,7 +113,18 @@ class T2SMap(CommandLine):
     >>> t2smap.inputs.echo_times = [0.013, 0.027, 0.043]
     >>> t2smap.cmdline  # doctest: +ELLIPSIS
     't2smap -d sub-01_run-01_echo-1_bold.nii.gz sub-01_run-01_echo-2_bold.nii.gz \
-sub-01_run-01_echo-3_bold.nii.gz -e 13.0 27.0 43.0 --fittype curvefit'
+sub-01_run-01_echo-3_bold.nii.gz -e 0.013 0.027 0.043 --fittype curvefit'
+
+    Without dummy scans, no volumes are excluded.
+
+    >>> t2smap.inputs.n_exclude = 0
+    >>> t2smap.cmdline  # doctest: +ELLIPSIS
+    't2smap -d ... -e 0.013 0.027 0.043 --fittype curvefit'
+    >>> t2smap.inputs.n_exclude = 3
+    >>> t2smap.inputs.interpolate_failing_voxels = True
+    >>> t2smap.cmdline  # doctest: +ELLIPSIS
+    't2smap -d ... -e 0.013 0.027 0.043 --fittype curvefit --exclude 0:3 \
+--interpolate-failing-voxels'
 
     """
 
@@ -106,8 +133,9 @@ sub-01_run-01_echo-3_bold.nii.gz -e 13.0 27.0 43.0 --fittype curvefit'
     output_spec = T2SMapOutputSpec
 
     def _format_arg(self, name, trait_spec, value):
-        if name == 'echo_times':
-            value = [te * 1000 for te in value]
+        if name == 'n_exclude' and value == 0:
+            # t2smap rejects the empty range "0:0"; with no dummy scans, exclude nothing
+            return None
         return super()._format_arg(name, trait_spec, value)
 
     def _list_outputs(self):

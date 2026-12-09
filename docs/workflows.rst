@@ -734,6 +734,8 @@ The default method is "curvefit", which uses nonlinear regression to estimate T2
 The other option is "loglin", which uses log-linear regression.
 The "loglin" option is faster and less memory intensive,
 but it may be less accurate than "curvefit".
+With "curvefit", T2* and S0 in voxels where the nonlinear fit fails are replaced with
+values interpolated from neighboring voxels.
 
 References
 ----------
