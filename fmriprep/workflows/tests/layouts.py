@@ -132,12 +132,53 @@ def _make_func_only_sessions():
     }
 
 
+def _make_medic_func():
+    """Multi-echo complex BOLD with MEDIC estimation inputs and an SBRef."""
+    metadata = {
+        'RepetitionTime': 2.0,
+        'PhaseEncodingDirection': 'j',
+        'TotalReadoutTime': 0.6,
+    }
+    return [
+        *(
+            {
+                'task': 'rest',
+                'run': 1,
+                'echo': echo,
+                'part': part,
+                'suffix': 'bold',
+                'metadata': {
+                    **metadata,
+                    'EchoTime': 0.015 * echo,
+                    # Every mag and phase echo is an input to the estimation;
+                    # only the magnitude echoes are corrected by it.
+                    'B0FieldIdentifier': 'medicrun1',
+                    **({'B0FieldSource': 'medicrun1'} if part == 'mag' else {}),
+                },
+            }
+            for echo in (1, 2)
+            for part in ('mag', 'phase')
+        ),
+        {'task': 'rest', 'run': 1, 'suffix': 'sbref', 'metadata': {**metadata, 'EchoTime': 0.03}},
+    ]
+
+
+def _make_medic():
+    return {
+        '01': {
+            'anat': _make_anat(),
+            'func': _make_medic_func(),
+        },
+    }
+
+
 _LAYOUT_FACTORIES = {
     'no_session': _make_no_session,
     'single_session': _make_single_session,
     'homogeneous_sessions': _make_homogeneous_sessions,
     'heterogeneous_sessions': _make_heterogeneous_sessions,
     'func_only_sessions': _make_func_only_sessions,
+    'medic': _make_medic,
 }
 
 
