@@ -4,6 +4,7 @@ import nibabel as nb
 import nitransforms as nt
 import numpy as np
 import pytest
+from nibabel.volumeutils import shape_zoom_affine
 from nipype.pipeline import engine as pe
 
 from fmriprep.interfaces.resampling import (
@@ -317,3 +318,56 @@ def test_ResampleSeries_no_gradient(tmp_path):
     np.testing.assert_allclose(
         unmodulated[2:-2, 2:-2, 2:-2], original[2:-2, 2:-2, 2:-2], rtol=1e-4
     )
+
+
+@pytest.mark.parametrize('pe_dir', ['i', 'i-', 'j', 'j-'])
+def test_ResampleSeries_stored_flipped(tmp_path, pe_dir):
+    """A series stored with i reversed resamples like its RAS copy."""
+    rng = np.random.default_rng(2)
+    shape = (12, 12, 12)
+    data = 1 + rng.random((*shape, 3), dtype='float32')
+
+    # Lopsided mesh to avoid symmetry
+    i, j, k = np.meshgrid(*(np.linspace(-3, 5, n) for n in shape))
+    # Silly nonlinear field
+    field = 20 * (i**3 + j**2 - k**2 + i * j * k)
+    gradient = np.stack(np.gradient(field, 2.0), axis=-1).reshape(*shape, 1, 3)
+
+    ras = shape_zoom_affine(shape, [2.0, 2.0, 2.0], x_flip=False)
+    las = shape_zoom_affine(shape, [2.0, 2.0, 2.0], x_flip=True)
+    ref_file, fieldmap, fieldmap_gradient = (
+        str(tmp_path / f'{name}.nii.gz') for name in ('ref', 'fmap', 'grad')
+    )
+    nb.Nifti1Image(np.zeros(shape, dtype='f4'), ras).to_filename(ref_file)
+    nb.Nifti1Image(field.astype('f4'), ras).to_filename(fieldmap)
+    nb.Nifti1Image(gradient.astype('f4'), ras).to_filename(fieldmap_gradient)
+
+    transforms = [_to_itk(tmp_path / 'identity.txt')]
+
+    # The same physical phase encoding, stored along a flipped i axis
+    las_dir = {'i': 'i-', 'i-': 'i'}.get(pe_dir, pe_dir)
+    results = []
+    for name, affine, array, code in (
+        ('ras', ras, data, pe_dir),
+        ('las', las, data[::-1], las_dir),
+    ):
+        in_file = str(tmp_path / f'{name}.nii.gz')
+        nb.Nifti1Image(array, affine).to_filename(in_file)
+        node = pe.Node(
+            ResampleSeries(
+                in_file=in_file,
+                ref_file=ref_file,
+                transforms=transforms,
+                fieldmap=fieldmap,
+                fieldmap_gradient=fieldmap_gradient,
+                pe_dir=code,
+                ro_time=0.05,
+                order=1,
+            ),
+            name=f'resample_{name}',
+            base_dir=tmp_path,
+        )
+        results.append(nb.load(node.run().outputs.out_file).dataobj)
+
+    assert not np.allclose(results[0], data, atol=1e-2)
+    np.testing.assert_array_equal(results[1], results[0])
