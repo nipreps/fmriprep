@@ -4,6 +4,7 @@ import nibabel as nb
 import nitransforms as nt
 import nitransforms.resampling
 import numpy as np
+from nibabel.arrayproxy import reshape_dataobj
 from nipost import load_transforms, reconstruct_fieldmap, resample_image
 from nipost.epi import get_trt
 from nipost.fieldmap import reconstruct_gradient
@@ -154,6 +155,144 @@ class ResampleSeries(SimpleInterface):
         resampled.to_filename(out_path)
 
         self._results['out_file'] = out_path
+        return runtime
+
+
+class ReduceSeriesInputSpec(TraitedSpec):
+    in_file = File(exists=True, mandatory=True, desc='3D or 4D image, frames on the BOLD grid')
+    ref_file = File(
+        exists=True,
+        requires=['transforms'],
+        desc='Grid to move the selected frames onto, with their head-motion transforms',
+    )
+    transforms = File(
+        exists=True,
+        desc='Head-motion transforms, one per frame of in_file (in_file to ref_file)',
+    )
+    method = traits.Enum(
+        'mean',
+        'first',
+        'early',
+        usedefault=True,
+        desc="Frames to average: 'mean' of all after skip_vols; 'first' after skip_vols; "
+        "'early' frames of a window of n_vols that stay within max_rmsd of the window's "
+        'first frame (requires transforms).',
+    )
+    skip_vols = traits.Range(
+        low=0,
+        value=0,
+        usedefault=True,
+        desc='Leading frames to skip; ignored if it would leave no frames',
+    )
+    n_vols = traits.Range(
+        low=1, value=30, usedefault=True, desc="Length of the window for 'early'"
+    )
+    max_rmsd = traits.Float(
+        0.5,
+        usedefault=True,
+        desc="Largest RMS displacement (mm) from the window's first frame kept by 'early'",
+    )
+    num_threads = traits.Int(1, usedefault=True, desc='Number of threads to use for resampling')
+
+
+class ReduceSeriesOutputSpec(TraitedSpec):
+    out_file = File(desc='3D (float32) average of the selected frames')
+    out_indices = traits.List(traits.Int, desc="Frames averaged, in in_file's numbering")
+
+
+class ReduceSeries(SimpleInterface):
+    """Average selected frames of a series, optionally in a reference space.
+
+    With ``ref_file`` (and ``transforms``), only the selected frames are moved onto it
+    with their head-motion transforms, as :class:`ResampleSeries` would
+    (``order=1``, ``mode='nearest'``, no fieldmap), before averaging.
+    Otherwise they are averaged as stored; ``transforms`` then only score the
+    ``'early'`` frames.
+    A 3D ``in_file`` is a single frame, with index 0.
+    """
+
+    input_spec = ReduceSeriesInputSpec
+    output_spec = ReduceSeriesOutputSpec
+
+    def _run_interface(self, runtime):
+        method = self.inputs.method
+        in_file = self.inputs.in_file
+        img = nb.load(in_file)
+        n_frames = img.shape[3] if img.ndim > 3 else 1
+
+        target = nb.load(self.inputs.ref_file) if self.inputs.ref_file else None
+        matrices = None
+        if self.inputs.transforms:
+            matrices = load_transforms([self.inputs.transforms], [False]).matrix
+            if matrices.ndim == 2:
+                matrices = matrices[np.newaxis]
+            if matrices.shape[0] != n_frames:
+                raise ValueError(
+                    f'{matrices.shape[0]} head-motion transforms for {n_frames} volumes '
+                    f'in {in_file}'
+                )
+        elif method == 'early':
+            raise ValueError("method='early' requires head-motion transforms")
+
+        start = self.inputs.skip_vols
+        start = start if start < n_frames else 0
+        match method:
+            case 'first':
+                indices = [start]
+            case 'mean':
+                indices = list(range(start, n_frames))
+            case 'early':
+                stop = min(start + self.inputs.n_vols, n_frames)
+                # Displacement of each frame of the window from its first, in RAS+ mm,
+                # over a sphere of 80 mm radius at the center of the reference grid, or of
+                # in_file's if there is none (as FSL's rmsdiff)
+                grid = img if target is None else target
+                diff = matrices[start:stop] @ np.linalg.inv(matrices[start]) - np.eye(4)
+                center = grid.affine @ np.append(0.5 * (np.array(grid.shape[:3]) - 1), 1)
+                rot = diff[:, :3, :3]
+                trans = diff[:, :3, 3] + rot @ center[:3]
+                radius = 80.0
+                rmsd = np.sqrt(
+                    np.sum(trans**2, axis=1)
+                    + np.trace(rot.transpose(0, 2, 1) @ rot, axis1=1, axis2=2) * radius**2 / 5
+                )
+                indices = [start + int(i) for i in np.flatnonzero(rmsd <= self.inputs.max_rmsd)]
+                LOGGER.info(
+                    f'Averaged {len(indices)} of {stop - start} frames from volume {start} '
+                    f'(RMS displacement from volume {start} at most {self.inputs.max_rmsd} mm)'
+                )
+
+        # Ensure 4D without loading data
+        data = reshape_dataobj(img.dataobj, (*img.shape, 1)[:4])
+        # Slice to load first N volumes, then select by indices.
+        data = data[..., : indices[-1] + 1][..., indices]
+
+        template = img
+        if target is not None:
+            resampled = resample_image(
+                source=nb.Nifti1Image(data, img.affine),
+                target=target,
+                transforms=nt.linear.LinearTransformsMapping(matrices[indices]),
+                fieldmap=None,
+                pe_info=None,
+                nthreads=self.inputs.num_threads,
+                output_dtype='float32',
+                order=1,
+                mode='nearest',
+                cval=0.0,
+                prefilter=True,
+            )
+            data = np.asanyarray(resampled.dataobj, dtype='float32')
+            template = target
+
+        out_img = template.__class__(
+            data.mean(axis=-1), template.affine, template.header, dtype='float32'
+        )
+        out_file = fname_presuffix(in_file, suffix='_reduced', newpath=runtime.cwd)
+        out_img.to_filename(out_file)
+
+        self._results['out_file'] = out_file
+        self._results['out_indices'] = indices
         return runtime
 
 

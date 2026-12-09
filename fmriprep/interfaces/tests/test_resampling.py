@@ -6,10 +6,12 @@ import numpy as np
 import pytest
 from nibabel.volumeutils import shape_zoom_affine
 from nipype.pipeline import engine as pe
+from traits.api import TraitError
 
 from fmriprep.interfaces.resampling import (
     ReconstructFieldmap,
     ReconstructGradient,
+    ReduceSeries,
     ResampleSeries,
     ResampleTemplate,
     UpsampleToZooms,
@@ -538,3 +540,261 @@ def test_ResampleSeries_source_fieldmap_3d(tmp_path):
         ).run(cwd=tmp_path)
         volume = np.asanyarray(nb.load(result.outputs.out_file).dataobj)
         np.testing.assert_allclose(volume, expected[..., vol], atol=1e-5)
+
+
+N_FRAMES = 8
+
+
+def _motion_series(tmp_path, data=None, affine=None, ref_affine=None, ref_shape=None):
+    """Write an 8-frame series, its head-motion transforms and a reference grid.
+
+    Head positions: frames 3 and 5 move 1 mm, frame 6 rotates 2 degrees.
+    Relative to frame 1, frames 1, 2, 4 and 7 stay within 0.5 mm.
+    """
+    if data is None:
+        data = np.arange(2 * 3 * 4 * N_FRAMES, dtype='int16').reshape((2, 3, 4, N_FRAMES))
+    if affine is None:
+        affine = np.diag([2.0, 2.0, 3.0, 1.0])
+    ref_affine = affine if ref_affine is None else ref_affine
+    ref_shape = data.shape[:3] if ref_shape is None else ref_shape
+    # Distinct header codes, to check that they are kept
+    series = nb.Nifti1Image(data, affine)
+    series.set_sform(affine, code=1)
+    series.set_qform(affine, code=1)
+    series.header.set_xyzt_units('mm', 'sec')
+    series.to_filename(tmp_path / 'series.nii.gz')
+    ref = nb.Nifti1Image(np.zeros(ref_shape, dtype='f4'), ref_affine)
+    ref.set_sform(ref_affine, code=4)
+    ref.set_qform(ref_affine, code=3)
+    ref.header.set_xyzt_units('mm')
+    ref.to_filename(tmp_path / 'ref.nii.gz')
+
+    matrices = np.tile(np.eye(4), (N_FRAMES, 1, 1))
+    matrices[:, 0, 3] = 0.1
+    matrices[3, 0, 3] = 1.1
+    matrices[5, 1, 3] = 1.0
+    angle = np.deg2rad(2.0)
+    matrices[6, :2, :2] = [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
+    nt.linear.LinearTransformsMapping(matrices).to_filename(tmp_path / 'hmc.txt', fmt='itk')
+    return data, affine, matrices
+
+
+def _codes(img):
+    """Header codes and spatial unit that identify the space an image is in."""
+    return (
+        img.get_sform(coded=True)[1],
+        img.get_qform(coded=True)[1],
+        img.header.get_xyzt_units()[0],
+    )
+
+
+def _reduce(tmp_path, **kwargs):
+    kwargs.setdefault('in_file', str(tmp_path / 'series.nii.gz'))
+    return ReduceSeries(**kwargs).run(cwd=str(tmp_path)).outputs
+
+
+@pytest.mark.parametrize(
+    ('kwargs', 'indices'),
+    [
+        pytest.param({'method': 'mean'}, [1, 2, 3, 4, 5, 6, 7], id='mean'),
+        pytest.param({'method': 'first'}, [1], id='first'),
+        pytest.param({'method': 'early'}, [1, 2, 4, 7], id='early'),
+        pytest.param({'method': 'early', 'n_vols': 3}, [1, 2], id='early_window'),
+        pytest.param({'method': 'early', 'max_rmsd': 1.2}, [1, 2, 3, 4, 5, 7], id='early_loose'),
+    ],
+)
+def test_ReduceSeries_selection(tmp_path, kwargs, indices):
+    """Frames after the dummy scans are selected and averaged; rotation counts as motion."""
+    data, affine, _ = _motion_series(tmp_path)
+    outputs = _reduce(tmp_path, skip_vols=1, transforms=str(tmp_path / 'hmc.txt'), **kwargs)
+
+    assert outputs.out_indices == indices
+    out = nb.load(outputs.out_file)
+    assert out.get_data_dtype() == np.float32
+    np.testing.assert_allclose(out.affine, affine)
+    assert out.shape == data.shape[:3]
+
+
+@pytest.mark.parametrize('method', ['mean', 'first'])
+def test_ReduceSeries_no_transforms(tmp_path, method):
+    """Without transforms, the selected frames are averaged as stored."""
+    data, affine, _ = _motion_series(tmp_path)
+    outputs = _reduce(tmp_path, skip_vols=1, method=method)
+
+    out = nb.load(outputs.out_file)
+    assert out.get_data_dtype() == np.float32
+    np.testing.assert_allclose(out.affine, affine)
+    assert _codes(out) == _codes(nb.load(tmp_path / 'series.nii.gz')) == (1, 1, 'mm')
+    np.testing.assert_allclose(
+        out.get_fdata(), data[..., outputs.out_indices].mean(axis=-1), atol=1e-5
+    )
+
+
+@pytest.mark.parametrize(
+    ('method', 'indices'),
+    [('first', [0]), ('mean', list(range(8))), ('early', [0, 1, 2, 4, 7])],
+)
+def test_ReduceSeries_fallback(tmp_path, method, indices):
+    """If skip_vols leaves no frames, selection starts at the first frame."""
+    _motion_series(tmp_path)
+    outputs = _reduce(
+        tmp_path, skip_vols=N_FRAMES, method=method, transforms=str(tmp_path / 'hmc.txt')
+    )
+    assert outputs.out_indices == indices
+
+
+@pytest.mark.parametrize(('trait', 'value'), [('skip_vols', -1), ('n_vols', 0)])
+def test_ReduceSeries_rejects_out_of_range(trait, value):
+    """Negative skip_vols and an empty window are rejected on assignment."""
+    with pytest.raises(TraitError):
+        ReduceSeries(**{trait: value})
+
+
+@pytest.mark.parametrize('method', ['mean', 'first', 'early'])
+def test_ReduceSeries_matches_resample_all(tmp_path, method):
+    """Resampling only the selected frames equals resampling all and selecting."""
+    rng = np.random.default_rng(3)
+    data = 1 + rng.random((6, 7, 8, N_FRAMES), dtype='float32')
+    _motion_series(tmp_path, data, np.diag([2.0, 2.0, 2.0, 1.0]))
+    transforms = str(tmp_path / 'hmc.txt')
+
+    outputs = _reduce(
+        tmp_path,
+        skip_vols=1,
+        method=method,
+        transforms=transforms,
+        ref_file=str(tmp_path / 'ref.nii.gz'),
+    )
+    resampled = pe.Node(
+        ResampleSeries(
+            in_file=str(tmp_path / 'series.nii.gz'),
+            ref_file=str(tmp_path / 'ref.nii.gz'),
+            transforms=[transforms],
+            order=1,
+            mode='nearest',
+        ),
+        name='resample',
+        base_dir=tmp_path,
+    ).run()
+    expected = np.asanyarray(nb.load(resampled.outputs.out_file).dataobj)
+
+    assert not np.allclose(expected[..., 1], data[..., 1], atol=1e-3)
+    out = nb.load(outputs.out_file)
+    assert _codes(out) == _codes(nb.load(resampled.outputs.out_file))
+    assert _codes(out)[:2] == (4, 3)
+    np.testing.assert_allclose(
+        out.get_fdata(),
+        expected[..., outputs.out_indices].mean(axis=-1),
+        atol=1e-5,
+    )
+
+
+def test_ReduceSeries_errors(tmp_path):
+    """The early method needs transforms, and they must match the frames."""
+    _, _, matrices = _motion_series(tmp_path)
+
+    with pytest.raises(ValueError, match='transforms'):
+        _reduce(tmp_path, method='early')
+
+    nt.linear.LinearTransformsMapping(matrices[:-1]).to_filename(tmp_path / 'short.txt', fmt='itk')
+    with pytest.raises(ValueError, match='head-motion transforms'):
+        _reduce(
+            tmp_path, transforms=str(tmp_path / 'short.txt'), ref_file=str(tmp_path / 'ref.nii.gz')
+        )
+
+
+def test_ReduceSeries_stored_flipped(tmp_path):
+    """A series and reference stored with i reversed reduce like their RAS copies."""
+    rng = np.random.default_rng(4)
+    shape = (8, 9, 10)
+    data = 1 + rng.random((*shape, N_FRAMES), dtype='float32')
+    ras = shape_zoom_affine(shape, [2.0, 2.0, 2.0], x_flip=False)
+    las = shape_zoom_affine(shape, [2.0, 2.0, 2.0], x_flip=True)
+
+    results = []
+    for name, affine, array in (('ras', ras, data), ('las', las, data[::-1])):
+        sub = tmp_path / name
+        sub.mkdir()
+        _motion_series(sub, array, affine)
+        outputs = _reduce(
+            sub,
+            skip_vols=1,
+            method='early',
+            transforms=str(sub / 'hmc.txt'),
+            ref_file=str(sub / 'ref.nii.gz'),
+        )
+        out = nb.as_closest_canonical(nb.load(outputs.out_file))
+        results.append((outputs.out_indices, out.get_fdata()))
+
+    assert results[0][0] == results[1][0] == [1, 2, 4, 7]
+    assert not np.allclose(results[0][1], data[..., [1, 2, 4, 7]].mean(-1), atol=1e-3)
+    np.testing.assert_allclose(results[1][1], results[0][1], atol=1e-5)
+
+
+def test_ReduceSeries_single_frame(tmp_path):
+    """A 3D image is one frame, resampled like ResampleSeries would."""
+    rng = np.random.default_rng(5)
+    affine = np.diag([2.0, 2.0, 2.0, 1.0])
+    nb.Nifti1Image(1 + rng.random((6, 7, 8), dtype='float32'), affine).to_filename(
+        tmp_path / 'volume.nii.gz'
+    )
+    nb.Nifti1Image(np.zeros((6, 7, 8), dtype='f4'), affine).to_filename(tmp_path / 'ref.nii.gz')
+    matrix = np.eye(4)
+    matrix[:3, 3] = (0.7, -0.4, 0.3)
+    nt.linear.Affine(matrix).to_filename(tmp_path / 'one.txt', fmt='itk')
+
+    outputs = _reduce(
+        tmp_path,
+        in_file=str(tmp_path / 'volume.nii.gz'),
+        transforms=str(tmp_path / 'one.txt'),
+        ref_file=str(tmp_path / 'ref.nii.gz'),
+        method='early',
+    )
+    resampled = pe.Node(
+        ResampleSeries(
+            in_file=str(tmp_path / 'volume.nii.gz'),
+            ref_file=str(tmp_path / 'ref.nii.gz'),
+            transforms=[str(tmp_path / 'one.txt')],
+            order=1,
+            mode='nearest',
+        ),
+        name='resample',
+        base_dir=tmp_path,
+    ).run()
+
+    assert outputs.out_indices == [0]
+    out = nb.load(outputs.out_file)
+    assert out.shape == (6, 7, 8)
+    np.testing.assert_allclose(
+        out.get_fdata(), nb.load(resampled.outputs.out_file).get_fdata(), atol=1e-5
+    )
+
+
+def test_ReduceSeries_early_center(tmp_path):
+    """The displacement of early frames is scored about the center of the reference grid."""
+    shape = (6, 7, 8)
+    affine = shape_zoom_affine(shape, [2.0, 2.0, 2.0])
+    ref_affine = affine.copy()
+    ref_affine[0, 3] += 300.0
+    data = np.random.default_rng(6).random((*shape, N_FRAMES), dtype='float32')
+    _motion_series(tmp_path, data, affine, ref_affine=ref_affine)
+
+    # A 0.2 degree rotation about the origin, which is the center of the in_file grid
+    matrices = np.tile(np.eye(4), (N_FRAMES, 1, 1))
+    angle = np.deg2rad(0.2)
+    matrices[1, :2, :2] = [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
+    nt.linear.LinearTransformsMapping(matrices).to_filename(tmp_path / 'hmc.txt', fmt='itk')
+
+    def expected_rmsd(center):
+        diff = matrices[1] - np.eye(4)
+        # Mean squared displacement over a ball of radius 80 mm about center
+        return np.sqrt(
+            np.sum((diff[:3, :3] @ center) ** 2) + np.sum(diff[:3, :3] ** 2) * 80.0**2 / 5
+        )
+
+    ref_center = np.array([300.0, 0.0, 0.0])
+    assert expected_rmsd(np.zeros(3)) < 0.5 < expected_rmsd(ref_center)
+
+    kwargs = {'method': 'early', 'n_vols': 2, 'transforms': str(tmp_path / 'hmc.txt')}
+    assert _reduce(tmp_path, **kwargs).out_indices == [0, 1]
+    assert _reduce(tmp_path, ref_file=str(tmp_path / 'ref.nii.gz'), **kwargs).out_indices == [0]
