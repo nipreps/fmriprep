@@ -35,7 +35,8 @@ def test_bold_t2s_wf_curvefit(monkeypatch):
     inputs = wf.get_node('t2smap_node').inputs
     assert inputs.fittype == 'curvefit'
     assert inputs.interpolate_failing_voxels is True
-    assert 'interpolated from neighboring voxels' in wf.__desc__
+    assert 'the fit was repeated with initial values' in wf.__desc__
+    assert 'nearest successfully fit voxel' in wf.__desc__
 
 
 def test_bold_t2s_wf_loglin(monkeypatch):
@@ -45,4 +46,4 @@ def test_bold_t2s_wf_loglin(monkeypatch):
     inputs = wf.get_node('t2smap_node').inputs
     assert inputs.fittype == 'loglin'
     assert not isdefined(inputs.interpolate_failing_voxels)
-    assert 'interpolated' not in wf.__desc__
+    assert 'nearest successfully fit voxel' not in wf.__desc__

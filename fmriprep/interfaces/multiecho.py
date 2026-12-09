@@ -85,8 +85,9 @@ class T2SMapInputSpec(CommandLineInputSpec):
     interpolate_failing_voxels = traits.Bool(
         argstr='--interpolate-failing-voxels',
         desc=(
-            'Replace T2*/S0 values in voxels where the curvefit fit failed with values '
-            'interpolated from neighboring voxels. Only used with curvefit.'
+            'Refit voxels where the curvefit fit failed, using the T2*/S0 of the nearest '
+            'successfully fit voxel as initial values, and assign voxels that fail again '
+            'the T2*/S0 of that nearest successfully fit voxel. Only used with curvefit.'
         ),
     )
 

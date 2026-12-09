@@ -93,11 +93,12 @@ def init_bold_t2s_wf(
     t2smap_kwargs = {}
     if fittype == 'curvefit':
         fit_str = (
-            'nonlinear regression. '
-            'The T2<sup>★</sup>/S<sub>0</sub> estimates from a log-linear regression fit '
-            'were used for initial values, and T2<sup>★</sup>/S<sub>0</sub> values in voxels '
-            'where the nonlinear fit failed were replaced with values interpolated from '
-            'neighboring voxels'
+            'nonlinear regression, using T2<sup>★</sup>/S<sub>0</sub> estimates from a '
+            'log-linear regression fit as initial values. '
+            'In voxels where the nonlinear fit failed, the fit was repeated with initial values '
+            'taken from the nearest voxel (in physical space) with a successful fit, and voxels '
+            'in which this second fit also failed were assigned the '
+            'T2<sup>★</sup>/S<sub>0</sub> estimates of that nearest successfully fit voxel'
         )
         t2smap_kwargs = {'interpolate_failing_voxels': True}
     else:
