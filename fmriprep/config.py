@@ -649,7 +649,7 @@ class workflow(_Config):
     hmc_method = 'mcflirt'
     """Head-motion correction estimator (hidden expert option): ``mcflirt`` or ``3dvolreg``."""
     medic_boldref = 'mean-field'
-    """Coregistration reference for runs corrected with MEDIC (temporary, for testing)."""
+    """Coregistration reference for runs corrected with MEDIC (hidden expert option)."""
 
 
 class loggers:

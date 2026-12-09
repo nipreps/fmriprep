@@ -530,7 +530,12 @@ https://fmriprep.readthedocs.io/en/{currentv.base_version if is_release else 'la
         action='store',
         default='mean-field',
         choices=['mean-field', 'first-field', 'early-field', 'corrected-bold'],
-        help='Coregistration reference for runs corrected with MEDIC (temporary, for testing).',
+        help=(
+            'Coregistration reference for runs corrected with MEDIC. '
+            'Added for testing. '
+            'This option is an expert option and may be removed without notice '
+            'in future releases.'
+        ),
     )
 
     g_outputs = parser.add_argument_group('Options for modulating outputs')
