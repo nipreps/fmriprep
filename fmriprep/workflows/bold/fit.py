@@ -648,8 +648,11 @@ def init_bold_fit_wf(
 
             skullstrip_bold_wf = init_skullstrip_bold_wf()
 
-            if jacobian and dynamic_fieldmap:
-                unwarp_boldref.inputs.fieldmap_gradient = 'estimate'
+            if dynamic_fieldmap:
+                # The field is on the grid of the reference being unwarped
+                unwarp_boldref.inputs.fieldmap_space = 'source'
+                if jacobian:
+                    unwarp_boldref.inputs.fieldmap_gradient = 'estimate'
             elif jacobian:
                 boldref_grad = pe.Node(
                     ReconstructGradient(inverse=[True]), name='boldref_grad', mem_gb=1
@@ -674,7 +677,6 @@ def init_bold_fit_wf(
                 (enhance_boldref_wf, unwarp_boldref, [
                     ('outputnode.bias_corrected_file', 'in_file'),
                 ]),
-                (boldref_fmap, unwarp_boldref, [('out_file', 'fieldmap')]),
                 (distortion_params, unwarp_boldref, [
                     ('readout_time', 'ro_time'),
                     ('pe_direction', 'pe_dir'),
@@ -732,6 +734,24 @@ def init_bold_fit_wf(
                     (sbref2hmc_xfm, sbref_hmc, [('out_xfm', 'transforms')]),
                     (sbref_hmc, outputnode, [('out_file', 'sdc_boldref')]),
                 ])  # fmt:skip
+
+                # Move the field from HMC boldref space onto the grid of the SBRef
+                sbref_fmap = pe.Node(
+                    ResampleSeries(order=1, mode='nearest', inverse=[True]),
+                    name='sbref_fmap',
+                    n_procs=omp_nthreads,
+                    mem_gb=1,
+                )
+                workflow.connect([
+                    (boldref_fmap, sbref_fmap, [('out_file', 'in_file')]),
+                    (enhance_boldref_wf, sbref_fmap, [
+                        ('outputnode.bias_corrected_file', 'ref_file'),
+                    ]),
+                    (sbref2hmc_xfm, sbref_fmap, [('out_xfm', 'transforms')]),
+                    (sbref_fmap, unwarp_boldref, [('out_file', 'fieldmap')]),
+                ])  # fmt:skip
+            else:
+                workflow.connect([(boldref_fmap, unwarp_boldref, [('out_file', 'fieldmap')])])
 
             if dynamic_fieldmap:
                 workflow.connect([

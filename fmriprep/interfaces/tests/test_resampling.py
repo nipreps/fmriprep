@@ -480,33 +480,40 @@ def test_ResampleSeries_dynamic_jacobian_reoriented(tmp_path, pe_dir):
     np.testing.assert_allclose(outputs[1], outputs[0], atol=1e-5)
 
 
-def test_ResampleSeries_static_estimated_gradient(tmp_path):
-    """The estimated gradient of a 3D field on the source grid serves the static path.
-
-    Without head motion, it matches a 4D fieldmap repeating the same field.
-    """
+def test_ResampleSeries_source_fieldmap_3d(tmp_path):
+    """A 3D source-space fieldmap corrects a 3D image as one volume of a series."""
     rng = np.random.default_rng(7)
     shape = (12, 14, 10)
     affine = np.diag([2.0, 2.0, 2.0, 1.0])
-    field = _smooth_field(rng, shape)
-    nb.Nifti1Image(rng.random((*shape, 2), dtype='f4'), affine).to_filename(
-        tmp_path / 'bold.nii.gz'
-    )
-    nb.Nifti1Image(field, affine).to_filename(tmp_path / 'fmap3d.nii.gz')
-    nb.Nifti1Image(np.stack([field] * 2, axis=-1), affine).to_filename(tmp_path / 'fmap4d.nii.gz')
+    data = rng.random((*shape, 2), dtype='f4')
+    fields = np.stack([_smooth_field(rng, shape), _smooth_field(rng, shape)], axis=-1)
+    nb.Nifti1Image(data, affine).to_filename(tmp_path / 'bold.nii.gz')
+    nb.Nifti1Image(fields, affine).to_filename(tmp_path / 'fmap.nii.gz')
 
-    outputs = {}
-    for name in ('fmap3d', 'fmap4d'):
+    kwargs = {
+        'fieldmap_gradient': 'estimate',
+        'pe_dir': 'j-',
+        'ro_time': 0.05,
+        'order': 1,
+        'mode': 'nearest',
+    }
+    series = ResampleSeries(
+        in_file=str(tmp_path / 'bold.nii.gz'),
+        ref_file=str(tmp_path / 'bold.nii.gz'),
+        fieldmap=str(tmp_path / 'fmap.nii.gz'),
+        **kwargs,
+    ).run(cwd=tmp_path)
+    expected = np.asanyarray(nb.load(series.outputs.out_file).dataobj)
+
+    for vol in range(2):
+        nb.Nifti1Image(data[..., vol], affine).to_filename(tmp_path / f'bold_{vol}.nii.gz')
+        nb.Nifti1Image(fields[..., vol], affine).to_filename(tmp_path / f'fmap_{vol}.nii.gz')
         result = ResampleSeries(
-            in_file=str(tmp_path / 'bold.nii.gz'),
-            ref_file=str(tmp_path / 'bold.nii.gz'),
-            fieldmap=str(tmp_path / f'{name}.nii.gz'),
-            fieldmap_gradient='estimate',
-            pe_dir='j-',
-            ro_time=0.05,
-            order=1,
-            mode='nearest',
+            in_file=str(tmp_path / f'bold_{vol}.nii.gz'),
+            ref_file=str(tmp_path / f'bold_{vol}.nii.gz'),
+            fieldmap=str(tmp_path / f'fmap_{vol}.nii.gz'),
+            fieldmap_space='source',
+            **kwargs,
         ).run(cwd=tmp_path)
-        outputs[name] = np.asanyarray(nb.load(result.outputs.out_file).dataobj)
-
-    np.testing.assert_allclose(outputs['fmap4d'], outputs['fmap3d'], atol=1e-5)
+        volume = np.asanyarray(nb.load(result.outputs.out_file).dataobj)
+        np.testing.assert_allclose(volume, expected[..., vol], atol=1e-5)

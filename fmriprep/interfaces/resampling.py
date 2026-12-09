@@ -39,6 +39,15 @@ class ResampleSeriesInputSpec(TraitedSpec):
         'of in_file, with one volume per volume of in_file, each in the undistorted space '
         'of that volume before head-motion correction',
     )
+    fieldmap_space = traits.Enum(
+        'target',
+        'source',
+        desc="Space of fieldmap: 'target', a field in the space of ref_file, applied to every "
+        "volume of in_file; or 'source', a field on the grid of in_file, in the undistorted "
+        'space of each volume before head-motion correction, with one volume per volume of '
+        'in_file. A 3D source-space fieldmap applies to a 3D in_file. If unset, a 4D fieldmap '
+        "is 'source' and a 3D fieldmap is 'target'.",
+    )
     ro_time = traits.Float(desc='EPI readout time (s).')
     pe_dir = traits.Enum(
         'i',
@@ -107,7 +116,14 @@ class ResampleSeries(SimpleInterface):
                     fieldmap_gradient = None
 
             # fieldmap_space == 'source' is a proxy for dynamic
-            fieldmap_space = 'source' if fieldmap.ndim == 4 else 'target'
+            fieldmap_space = self.inputs.fieldmap_space or (
+                'source' if fieldmap.ndim == 4 else 'target'
+            )
+            if fieldmap_space == 'source' and fieldmap.ndim == 3:
+                # One field for one volume
+                fieldmap = nb.Nifti1Image(
+                    fieldmap.get_fdata(dtype='f4')[..., np.newaxis], fieldmap.affine
+                )
         else:
             fieldmap, fieldmap_gradient, fieldmap_space = None, None, 'target'
 

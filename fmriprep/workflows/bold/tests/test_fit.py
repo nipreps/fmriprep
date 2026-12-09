@@ -262,17 +262,17 @@ def test_bold_volumetric_resample_dynamic(dynamic_fieldmap: bool, jacobian: bool
 
     node_names = wf.list_node_names()
     assert ('fmap_recon' in node_names) is not dynamic_fieldmap
-    assert ('fmap_grad' in node_names) is jacobian
+    # The gradient of a dynamic fieldmap is estimated by the resampler
+    assert ('fmap_grad' in node_names) is (jacobian and not dynamic_fieldmap)
     if dynamic_fieldmap:
         inputnode, resample = wf.get_node('inputnode'), wf.get_node('resample')
         assert ('fmap', 'fieldmap') in wf._graph.get_edge_data(inputnode, resample)['connect']
-        if jacobian:
-            assert resample.inputs.jacobian == 'estimate'
+        assert (resample.inputs.fieldmap_gradient == 'estimate') is jacobian
 
 
 @pytest.mark.parametrize('jacobian', [True, False])
 def test_bold_dynamic_jacobian(bids_root: Path, jacobian: bool):
-    """The gradient of a dynamic fieldmap is estimated only with the Jacobian."""
+    """The gradient of a dynamic fieldmap is estimated by the resampler with the Jacobian."""
     func = bids_root / 'sub-01' / 'func'
     bold_series = [str(func / 'sub-01_task-rest_run-1_bold.nii.gz')]
     img = nb.Nifti1Image(np.zeros((10, 10, 10, 10)), np.eye(4))
@@ -296,19 +296,16 @@ def test_bold_dynamic_jacobian(bids_root: Path, jacobian: bool):
             omp_nthreads=1,
         )
 
-    for wf, grad_name, source_name, resample_name in (
-        (native_wf, 'fmap_grad', 'inputnode', 'boldref_bold'),
-        # The coregistration reference is unwarped with the field averaged in boldref space
-        (fit_wf, 'boldref_grad', 'boldref_fmap', 'unwarp_boldref'),
+    for wf, grad_name, resample_name in (
+        (native_wf, 'fmap_grad', 'boldref_bold'),
+        (fit_wf, 'boldref_grad', 'unwarp_boldref'),
     ):
-        grad = wf.get_node(grad_name)
-        assert (grad is not None) is jacobian
-        if jacobian:
-            source, resample = wf.get_node(source_name), wf.get_node(resample_name)
-            assert wf._graph.has_edge(source, grad)
-            assert ('out_file', 'fieldmap_gradient') in wf._graph.get_edge_data(grad, resample)[
-                'connect'
-            ]
+        assert wf.get_node(grad_name) is None
+        resample = wf.get_node(resample_name)
+        assert (resample.inputs.fieldmap_gradient == 'estimate') is jacobian
+
+    # The averaged field is on the grid of the coregistration reference
+    assert fit_wf.get_node('unwarp_boldref').inputs.fieldmap_space == 'source'
 
 
 @pytest.mark.parametrize('sbref', [True, False])
@@ -368,16 +365,30 @@ def test_bold_fit_medic_boldref(
         assert ('fmap', 'fieldmap') in edge('inputnode', 'corrected_bold')
         assert ('hmc_xforms', 'transforms') in edge('hmc_buffer', 'corrected_bold')
         assert ('dummy_scans', 'skip_vols') in edge('hmcref_buffer', 'corrected_boldref')
-        assert ('bold_fmap_grad' in node_names) is jacobian
+        resample = wf.get_node('corrected_bold')
     else:
-        assert ('out_file', 'fieldmap') in edge('boldref_fmap', 'unwarp_boldref')
         assert ('boldref', 'ref_file') in edge('hmcref_buffer', 'unwarp_boldref')
+        resample = wf.get_node('unwarp_boldref')
+        # The field is on the grid of the reference being unwarped
+        assert resample.inputs.fieldmap_space == 'source'
+    assert (resample.inputs.fieldmap_gradient == 'estimate') is jacobian
 
     if uses_sbref:
         assert ('out_xfm', 'transforms') in edge('sbref2hmc_xfm', 'unwarp_boldref')
         assert ('out_file', 'sdc_boldref') in edge('sbref_hmc', 'outputnode')
+        # The field is moved from HMC boldref space onto the grid of the SBRef
+        assert ('out_file', 'in_file') in edge('boldref_fmap', 'sbref_fmap')
+        assert ('out_xfm', 'transforms') in edge('sbref2hmc_xfm', 'sbref_fmap')
+        assert ('outputnode.bias_corrected_file', 'ref_file') in edge(
+            'enhance_and_skullstrip_bold_wf', 'sbref_fmap'
+        )
+        assert wf.get_node('sbref_fmap').inputs.inverse == [True]
+        assert ('out_file', 'fieldmap') in edge('sbref_fmap', 'unwarp_boldref')
     else:
         assert ('boldref', 'sdc_boldref') in edge('hmcref_buffer', 'outputnode')
+        assert 'sbref_fmap' not in node_names
+        if not corrected:
+            assert ('out_file', 'fieldmap') in edge('boldref_fmap', 'unwarp_boldref')
     if medic_boldref == 'first-field':
         assert ('dummy_scans', 'index') in edge('hmcref_buffer', 'boldref_fmap')
     if medic_boldref == 'early-field':
