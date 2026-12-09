@@ -703,9 +703,10 @@ def test_single_subject_wf_medic(tmp_path, monkeypatch):
     assert 'fmap' in fmap_select.inputs.copyable_trait_names()
     assert ('fmap', 'inputnode.fmap') in _edges(wf, fmap_select, bold_fit)
 
-    # The report's fieldmap reference is the SDC boldref, on the BOLD grid, so the
+    # The report's fieldmap reference is the HMC boldref, on the BOLD grid, so the
     # run-to-fieldmap transform is the identity
-    assert ('outputnode.sdc_boldref', 'inputnode.fmap_ref') in _edges(wf, bold_fit, reports)
+    assert ('outputnode.hmc_boldref', 'inputnode.fmap_ref') in _edges(wf, bold_fit, reports)
+    assert ('outputnode.sdc_boldref', 'inputnode.fmap_ref') not in _edges(wf, bold_fit, reports)
     assert ('fmap_ref', 'inputnode.fmap_ref') not in _edges(wf, fmap_select, reports)
     assert reports.get_node('inputnode').inputs.run2fmap_xfm == str(
         nwdata.load('itkIdentityTransform.txt')

@@ -1116,7 +1116,7 @@ tasks and sessions), the following preprocessing was performed.
                 )
                 workflow.connect([
                     (bold_fit_wf, func_fit_reports_wf, [
-                        ('outputnode.sdc_boldref', 'inputnode.fmap_ref'),
+                        ('outputnode.hmc_boldref', 'inputnode.fmap_ref'),
                     ]),
                 ])  # fmt:skip
             else:
