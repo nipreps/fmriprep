@@ -158,20 +158,33 @@ def test_bold_fit_precomputes(
     assert (wf.get_node('hmc_boldref_wf') is None) == ('hmc_boldref' in include)
     assert (wf.get_node('bold_hmc_wf') is None) == ('hmc' in include)
     assert (wf.get_node('ds_run_boldref_wf') is None) == ('run_boldref' in include)
-    assert (wf.get_node('fmapreg_wf') is None) == (
-        fieldmap_id in (None, 'medic') or 'run2fmap' in include
-    )
+    # With MEDIC, the SBRef is registered to the HMC boldref,
+    # unless the coregistration reference is precomputed
+    register_sbref = 'run_boldref' not in include
+    if fieldmap_id == 'medic':
+        registers = register_sbref
+    else:
+        registers = fieldmap_id is not None and 'run2fmap' not in include
+    assert (wf.get_node('fmapreg_wf') is not None) == registers
 
     flatgraph = wf._create_flat_graph()
     generate_expanded_graph(flatgraph)
 
+    def edge(src, dst):
+        return wf._graph.get_edge_data(wf.get_node(src), wf.get_node(dst))['connect']
+
+    node_names = wf.list_node_names()
     if fieldmap_id == 'medic':
-        # A dynamic fieldmap is averaged in boldref space, not registered or reconstructed
-        node_names = wf.list_node_names()
+        # A dynamic fieldmap is averaged in boldref space, not reconstructed
         assert 'boldref_fmap' in node_names
-        assert not any(name.startswith(('fmapreg_wf.', 'ds_fmapreg_wf.')) for name in node_names)
-        inputnode, series = wf.get_node('inputnode'), wf.get_node('boldref_fmap')
-        assert ('fmap', 'in_file') in wf._graph.get_edge_data(inputnode, series)['connect']
+        # The SBRef-to-HMC registration is not saved
+        assert not any(name.startswith('ds_fmapreg_wf.') for name in node_names)
+        assert ('fmap', 'in_file') in edge('inputnode', 'boldref_fmap')
+    elif registers:
+        # A static fieldmap is registered to its own reference, and the transform is saved
+        assert ('fmap_ref', 'inputnode.fmap_ref') in edge('inputnode', 'fmapreg_wf')
+        assert ('fmap_mask', 'inputnode.fmap_mask') in edge('inputnode', 'fmapreg_wf')
+        assert any(name.startswith('ds_fmapreg_wf.') for name in node_names)
 
 
 @pytest.mark.parametrize(('hmc_method', 'node'), [('mcflirt', 'mcflirt'), ('3dvolreg', 'volreg')])
@@ -320,7 +333,9 @@ def test_bold_fit_medic_boldref(
     uses_sbref = sbref and not corrected
     assert any(name.startswith('raw_sbref_wf.') for name in node_names) is uses_sbref
     # An SBRef is registered to the HMC boldref before it is unwarped
-    assert any(name.startswith('sbref2hmc_wf.') for name in node_names) is uses_sbref
+    assert any(name.startswith('fmapreg_wf.') for name in node_names) is uses_sbref
+    # The SBRef-to-HMC registration is not saved
+    assert not any(name.startswith('ds_fmapreg_wf.') for name in node_names)
 
     # The fieldmap is in the space of the HMC boldref
     assert 'boldref_fmap_series' not in node_names
@@ -347,12 +362,27 @@ def test_bold_fit_medic_boldref(
         assert resample.inputs.fieldmap_space == 'source'
     assert (resample.inputs.fieldmap_gradient == 'estimate') is jacobian
 
+    # The field and head-motion transforms are provenance of the reference in every mode
+    assert edge('inputnode', 'coreg_ref_source_files').count(('fmap', 'in2')) == 1
+    assert edge('hmc_buffer', 'coreg_ref_source_files').count(('hmc_xforms', 'in3')) == 1
+
     if uses_sbref:
-        assert ('out_xfm', 'transforms') in edge('sbref2hmc_xfm', 'unwarp_boldref')
+        # The SBRef is registered to the HMC boldref, masked by its own skull-stripping
+        assert ('boldref', 'inputnode.fmap_ref') in edge('hmcref_buffer', 'fmapreg_wf')
+        assert ('outputnode.mask_file', 'inputnode.fmap_mask') in edge(
+            'hmcref_skullstrip_wf', 'fmapreg_wf'
+        )
+        assert {
+            ('outputnode.bias_corrected_file', 'inputnode.target_ref'),
+            ('outputnode.mask_file', 'inputnode.target_mask'),
+        } <= set(edge('enhance_and_skullstrip_bold_wf', 'fmapreg_wf'))
+        assert ('outputnode.target2fmap_xfm', 'in_xfms') in edge('fmapreg_wf', 'itk_mat2txt')
+        for consumer in ('unwarp_boldref', 'sbref_fmap', 'sbref_hmc'):
+            assert ('out_xfm', 'transforms') in edge('itk_mat2txt', consumer)
+        assert 'single-band reference' in wf.get_node('fmapreg_wf').__desc__
         assert ('out_file', 'sdc_boldref') in edge('sbref_hmc', 'outputnode')
         # The field is moved from HMC boldref space onto the grid of the SBRef
         assert ('out_file', 'in_file') in edge('boldref_fmap', 'sbref_fmap')
-        assert ('out_xfm', 'transforms') in edge('sbref2hmc_xfm', 'sbref_fmap')
         assert ('outputnode.bias_corrected_file', 'ref_file') in edge(
             'enhance_and_skullstrip_bold_wf', 'sbref_fmap'
         )
@@ -366,3 +396,35 @@ def test_bold_fit_medic_boldref(
     # Dummy scans are skipped by the single-frame and early references only
     skips = ('dummy_scans', 'skip_vols') in edge('hmcref_buffer', 'boldref_fmap')
     assert skips is (medic_boldref in ('first-field', 'early-field'))
+
+
+def test_bold_fit_medic_precomputed_run_boldref(bids_root: Path, tmp_path: Path, monkeypatch):
+    """A precomputed coregistration reference skips the SBRef registration for MEDIC."""
+    func = bids_root / 'sub-01' / 'func'
+    bold_series = [str(func / 'sub-01_task-rest_run-1_bold.nii.gz')]
+    img = nb.Nifti1Image(np.zeros((10, 10, 10, 10)), np.eye(4))
+    img.to_filename(bold_series[0])
+    img.slicer[..., 0].to_filename(func / 'sub-01_task-rest_run-1_sbref.nii.gz')
+    run_boldref = tmp_path / 'sub-01_task-rest_run-1_desc-coreg_boldref.nii.gz'
+    img.slicer[..., 0].to_filename(run_boldref)
+
+    with mock_config(bids_dir=bids_root):
+        monkeypatch.setattr(config.workflow, 'bold2anat_init', 't1w')
+        wf = init_bold_fit_wf(
+            bold_series=bold_series,
+            precomputed={'boldrefs': {'run': str(run_boldref)}},
+            fieldmap_id='medic',
+            dynamic_fieldmap=True,
+            omp_nthreads=1,
+        )
+
+    flatgraph = wf._create_flat_graph()
+    generate_expanded_graph(flatgraph)
+
+    node_names = wf.list_node_names()
+    assert not any(name.startswith(('fmapreg_wf.', 'ds_fmapreg_wf.')) for name in node_names)
+    assert 'sbref_hmc' not in node_names
+    # The reports still get a reference for the field: the HMC boldref it lives on
+    hmcref_buffer, outputnode = wf.get_node('hmcref_buffer'), wf.get_node('outputnode')
+    connect = wf._graph.get_edge_data(hmcref_buffer, outputnode)['connect']
+    assert ('boldref', 'sdc_boldref') in connect
