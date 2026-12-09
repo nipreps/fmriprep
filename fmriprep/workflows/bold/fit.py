@@ -36,6 +36,7 @@ from sdcflows.workflows.apply.registration import init_coeff2epi_wf
 
 from ... import config
 from ...interfaces.resampling import (
+    CheckFieldmapGrid,
     DistortionParameters,
     ReconstructFieldmap,
     ReconstructGradient,
@@ -432,6 +433,9 @@ def init_bold_fit_wf(
                 'Stage 3: Dynamic fieldmap on the BOLD grid - skipping registration'
             )
 
+        # The field is used as is on the grid of the BOLD series, so check that it is,
+        # rather than average it with the wrong voxel-to-world mapping
+        check_fmap = pe.Node(CheckFieldmapGrid(), name='check_fmap')
         boldref_fmap = pe.Node(
             ReduceSeries(
                 method={'first-field': 'first', 'early-field': 'early'}.get(medic_boldref, 'mean'),
@@ -443,7 +447,9 @@ def init_bold_fit_wf(
         )
 
         workflow.connect([
-            (inputnode, boldref_fmap, [('fmap', 'in_file')]),
+            (inputnode, check_fmap, [('fmap', 'fieldmap')]),
+            (hmcref_buffer, check_fmap, [('bold_file', 'bold_file')]),
+            (check_fmap, boldref_fmap, [('out_file', 'in_file')]),
             (hmcref_buffer, boldref_fmap, [('boldref', 'ref_file')]),
             (hmc_buffer, boldref_fmap, [('hmc_xforms', 'transforms')]),
             (boldref_fmap, outputnode, [('out_file', 'fieldmap')]),
@@ -644,7 +650,7 @@ def init_bold_fit_wf(
                     ('boldref', 'ref_file'),
                 ]),
                 (hmc_buffer, corrected_bold, [('hmc_xforms', 'transforms')]),
-                (inputnode, corrected_bold, [('fmap', 'fieldmap')]),
+                (check_fmap, corrected_bold, [('out_file', 'fieldmap')]),
                 (distortion_params, corrected_bold, [
                     ('readout_time', 'ro_time'),
                     ('pe_direction', 'pe_dir'),

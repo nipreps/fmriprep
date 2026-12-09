@@ -296,6 +296,70 @@ class ReduceSeries(SimpleInterface):
         return runtime
 
 
+class CheckFieldmapGridInputSpec(TraitedSpec):
+    fieldmap = File(exists=True, mandatory=True, desc='Fieldmap on the voxel grid of bold_file')
+    bold_file = File(exists=True, mandatory=True, desc='BOLD series the fieldmap corrects')
+
+
+class CheckFieldmapGridOutputSpec(TraitedSpec):
+    out_file = File(desc='The fieldmap, unchanged')
+
+
+class CheckFieldmapGrid(SimpleInterface):
+    """Check that a source-space fieldmap is on the voxel grid of its BOLD series.
+
+    The check is the one :func:`nipost.resample_image` applies to a fieldmap with
+    ``fieldmap_space='source'``: after reorienting the fieldmap to the orientation of
+    ``bold_file``, its spatial shape must match and its affine must agree within 1e-4.
+    Consumers that use the fieldmap without that check (such as :class:`ReduceSeries`)
+    would otherwise give wrong results without an error.
+
+    Raises
+    ------
+    ValueError
+        If the fieldmap is not on the voxel grid of ``bold_file``.
+    """
+
+    input_spec = CheckFieldmapGridInputSpec
+    output_spec = CheckFieldmapGridOutputSpec
+
+    def _run_interface(self, runtime):
+        fieldmap, bold_file = self.inputs.fieldmap, self.inputs.bold_file
+        fmap, bold = nb.load(fieldmap), nb.load(bold_file)
+        # The reorientation nipost applies, from the header alone
+        ornt = nb.orientations.ornt_transform(
+            nb.io_orientation(fmap.affine), nb.io_orientation(bold.affine)
+        )
+        affine = fmap.affine @ nb.orientations.inv_ornt_aff(ornt, fmap.shape[:3])
+        shape = tuple(np.array(fmap.shape[:3])[np.argsort(ornt[:, 0])])
+
+        if shape != bold.shape[:3] or not np.allclose(affine, bold.affine, atol=1e-4):
+            message = (
+                f'The MEDIC fieldmap <{fieldmap}> is not on the voxel grid of the BOLD series '
+                f'<{bold_file}> it corrects (shape {shape} vs. {bold.shape[:3]}; largest '
+                f'affine difference {np.abs(affine - bold.affine).max():.3g}). '
+            )
+            if shape != bold.shape[:3]:
+                message += (
+                    'This usually happens when a precomputed MEDIC fieldmap comes from another '
+                    'run or resolution. Delete the precomputed fieldmap for this run, or '
+                    'replace it with one estimated from this run, and run fMRIPrep again.'
+                )
+            else:
+                message += (
+                    'This usually happens when the sform of the BOLD series is invalid: '
+                    'fMRIPrep replaces it when reading the BOLD series, but the fieldmap was '
+                    'estimated from the original headers. Repair the headers of the part-mag '
+                    'and part-phase NIfTI files of this run so that their sform and qform are '
+                    'valid and agree, delete any precomputed MEDIC fieldmap for this run, and '
+                    'run fMRIPrep again.'
+                )
+            raise ValueError(message)
+
+        self._results['out_file'] = fieldmap
+        return runtime
+
+
 class ReconstructFieldmapInputSpec(TraitedSpec):
     in_coeffs = InputMultiObject(
         File(exists=True), mandatory=True, desc='SDCflows-style spline coefficient files'

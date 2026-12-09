@@ -174,12 +174,18 @@ def test_bold_fit_precomputes(
         return wf._graph.get_edge_data(wf.get_node(src), wf.get_node(dst))['connect']
 
     node_names = wf.list_node_names()
+    # Only a dynamic fieldmap is used as is on the grid of the BOLD series, and checked
+    assert ('check_fmap' in node_names) is (fieldmap_id == 'medic')
     if fieldmap_id == 'medic':
         # A dynamic fieldmap is averaged in boldref space, not reconstructed
         assert 'boldref_fmap' in node_names
         # The SBRef-to-HMC registration is not saved
         assert not any(name.startswith('ds_fmapreg_wf.') for name in node_names)
-        assert ('fmap', 'in_file') in edge('inputnode', 'boldref_fmap')
+        # The field is checked against the grid of the BOLD series before it is averaged
+        assert ('fmap', 'fieldmap') in edge('inputnode', 'check_fmap')
+        assert ('bold_file', 'bold_file') in edge('hmcref_buffer', 'check_fmap')
+        assert ('out_file', 'in_file') in edge('check_fmap', 'boldref_fmap')
+        assert not wf._graph.has_edge(wf.get_node('inputnode'), wf.get_node('boldref_fmap'))
     elif registers:
         # A static fieldmap is registered to its own reference, and the transform is saved
         assert ('fmap_ref', 'inputnode.fmap_ref') in edge('inputnode', 'fmapreg_wf')
@@ -339,12 +345,17 @@ def test_bold_fit_medic_boldref(
 
     # The fieldmap is in the space of the HMC boldref
     assert 'boldref_fmap_series' not in node_names
-    assert ('fmap', 'in_file') in edge('inputnode', 'boldref_fmap')
+    # Every consumer gets the field once it is checked against the grid of the BOLD series
+    assert ('fmap', 'fieldmap') in edge('inputnode', 'check_fmap')
+    assert ('bold_file', 'bold_file') in edge('hmcref_buffer', 'check_fmap')
+    assert ('out_file', 'in_file') in edge('check_fmap', 'boldref_fmap')
+    assert not wf._graph.has_edge(wf.get_node('inputnode'), boldref_fmap)
     assert ('boldref', 'ref_file') in edge('hmcref_buffer', 'boldref_fmap')
     assert ('hmc_xforms', 'transforms') in edge('hmc_buffer', 'boldref_fmap')
 
     if corrected:
-        assert ('fmap', 'fieldmap') in edge('inputnode', 'corrected_bold')
+        assert ('out_file', 'fieldmap') in edge('check_fmap', 'corrected_bold')
+        assert not wf._graph.has_edge(wf.get_node('inputnode'), wf.get_node('corrected_bold'))
         assert ('hmc_xforms', 'transforms') in edge('hmc_buffer', 'corrected_bold')
         corrected_boldref = wf.get_node('corrected_boldref')
         assert isinstance(corrected_boldref.interface, ReduceSeries)

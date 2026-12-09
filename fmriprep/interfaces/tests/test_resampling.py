@@ -4,11 +4,14 @@ import nibabel as nb
 import nitransforms as nt
 import numpy as np
 import pytest
+from nibabel.eulerangles import euler2mat
 from nibabel.volumeutils import shape_zoom_affine
 from nipype.pipeline import engine as pe
+from niworkflows.interfaces.header import ValidateImage
 from traits.api import TraitError
 
 from fmriprep.interfaces.resampling import (
+    CheckFieldmapGrid,
     ReconstructFieldmap,
     ReconstructGradient,
     ReduceSeries,
@@ -798,3 +801,80 @@ def test_ReduceSeries_early_center(tmp_path):
     kwargs = {'method': 'early', 'n_vols': 2, 'transforms': str(tmp_path / 'hmc.txt')}
     assert _reduce(tmp_path, **kwargs).out_indices == [0, 1]
     assert _reduce(tmp_path, ref_file=str(tmp_path / 'ref.nii.gz'), **kwargs).out_indices == [0]
+
+
+def _grid_image(path, affine, shape=(6, 7, 8, 3)):
+    img = nb.Nifti1Image(np.random.default_rng(7).random(shape, dtype='float32'), affine)
+    img.to_filename(path)
+    return str(path)
+
+
+def test_CheckFieldmapGrid_invalid_sform(tmp_path, monkeypatch):
+    """A MEDIC fieldmap keeps an invalid sform that fMRIPrep replaces in the BOLD series."""
+    monkeypatch.chdir(tmp_path)
+    shape = (6, 7, 8, 3)
+    qform = np.eye(4)
+    qform[:3, :3] = euler2mat(0.15, 0.0, 0.1) @ np.diag([3.0, 3.0, 3.5])
+    # The sform does not match the voxel sizes, so ValidateImage replaces it with the qform
+    sform = qform @ np.diag([1.0, 1.2, 1.0, 1.0])
+    raw = nb.Nifti1Image(np.ones(shape, dtype='float32'), None)
+    raw.set_qform(qform, 1)
+    raw.set_sform(sform, 1)
+    raw.to_filename(tmp_path / 'sub-01_echo-1_part-mag_bold.nii.gz')
+    bold_file = ValidateImage(in_file=str(tmp_path / 'sub-01_echo-1_part-mag_bold.nii.gz'))
+    bold_file = bold_file.run().outputs.out_file
+    assert np.allclose(nb.load(bold_file).affine, qform)
+    # sdcflows writes the fieldmap with the raw affine as both sform and qform
+    fieldmap = _grid_image(tmp_path / 'sub-01_desc-preproc_fieldmap.nii.gz', raw.affine)
+
+    with pytest.raises(ValueError, match='not on the voxel grid') as excinfo:
+        CheckFieldmapGrid(fieldmap=fieldmap, bold_file=bold_file).run()
+    message = str(excinfo.value)
+    assert fieldmap in message
+    assert bold_file in message
+    assert 'sform of the BOLD series is invalid' in message
+    assert 'part-phase' in message
+
+
+@pytest.mark.parametrize('case', ['identical', 'rounding', 'reoriented'])
+def test_CheckFieldmapGrid_same_grid(tmp_path, case):
+    """A fieldmap on the voxel grid of the BOLD series is passed through as is."""
+    affine = shape_zoom_affine((6, 7, 8), [2.0, 2.0, 2.5])
+    bold_file = _grid_image(tmp_path / 'bold.nii.gz', affine)
+    fmap_img = nb.load(bold_file)
+    if case == 'rounding':
+        fmap_img = nb.Nifti1Image(fmap_img.dataobj, affine + 5e-5)
+    elif case == 'reoriented':
+        # The same grid, stored with the first two axes flipped and swapped
+        fmap_img = fmap_img.as_reoriented([[1, -1], [0, -1], [2, 1]])
+        assert not np.allclose(fmap_img.affine, affine)
+    fieldmap = str(tmp_path / 'fieldmap.nii.gz')
+    fmap_img.to_filename(fieldmap)
+
+    result = CheckFieldmapGrid(fieldmap=fieldmap, bold_file=bold_file).run()
+
+    assert result.outputs.out_file == fieldmap
+
+
+@pytest.mark.parametrize('case', ['shifted', 'shape'])
+def test_CheckFieldmapGrid_off_grid(tmp_path, case):
+    """A fieldmap off the voxel grid of the BOLD series is an error naming both files."""
+    affine = shape_zoom_affine((6, 7, 8), [2.0, 2.0, 2.5])
+    bold_file = _grid_image(tmp_path / 'bold.nii.gz', affine)
+    fieldmap = tmp_path / 'fieldmap.nii.gz'
+    if case == 'shifted':
+        shifted = affine.copy()
+        shifted[1, 3] += 1e-3
+        fieldmap = _grid_image(fieldmap, shifted)
+    else:
+        fieldmap = _grid_image(fieldmap, affine, shape=(6, 7, 9, 3))
+
+    with pytest.raises(ValueError, match='not on the voxel grid') as excinfo:
+        CheckFieldmapGrid(fieldmap=fieldmap, bold_file=bold_file).run()
+    message = str(excinfo.value)
+    assert fieldmap in message
+    assert bold_file in message
+    if case == 'shape':
+        assert 'another run or resolution' in message
+    else:
+        assert 'sform of the BOLD series is invalid' in message
