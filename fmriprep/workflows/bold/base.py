@@ -334,6 +334,10 @@ configured with cubic B-spline interpolation.
         ]),
     ])  # fmt:skip
 
+    # Outputs cite the fieldmap itself as a source when it is dynamic (MEDIC),
+    # as there is no run-to-fieldmap transform
+    fmap_source = 'fmap' if dynamic_fieldmap else 'run2fmap_xfm'
+
     # TODO (MG): Pare down space names
     run_out = bool(nonstd_spaces.intersection(('func', 'run', 'bold', 'boldref', 'sbref')))
     run_out &= config.workflow.level == 'full'
@@ -354,7 +358,7 @@ configured with cubic B-spline interpolation.
         workflow.connect([
             (inputnode, ds_bold_native_wf, [
                 ('motion_xfm', 'inputnode.motion_xfm'),
-                ('run2fmap_xfm', 'inputnode.run2fmap_xfm'),
+                (fmap_source, 'inputnode.run2fmap_xfm'),
             ]),
             (bold_native_wf, ds_bold_native_wf, [
                 ('outputnode.bold_native', 'inputnode.bold'),
@@ -486,7 +490,7 @@ configured with cubic B-spline interpolation.
                 ('run_boldref', 'inputnode.run_boldref'),
                 ('template2anat_xfm', 'inputnode.template2anat_xfm'),
                 ('motion_xfm', 'inputnode.motion_xfm'),
-                ('run2fmap_xfm', 'inputnode.run2fmap_xfm'),
+                (fmap_source, 'inputnode.run2fmap_xfm'),
                 ('run2template_xfm', 'inputnode.run2template_xfm'),
             ]),
             (bold_native_wf, ds_bold_t1_wf, [('outputnode.t2star_map', 'inputnode.t2star')]),
@@ -546,7 +550,7 @@ configured with cubic B-spline interpolation.
                 ('run_boldref', 'inputnode.run_boldref'),
                 ('template2anat_xfm', 'inputnode.template2anat_xfm'),
                 ('motion_xfm', 'inputnode.motion_xfm'),
-                ('run2fmap_xfm', 'inputnode.run2fmap_xfm'),
+                (fmap_source, 'inputnode.run2fmap_xfm'),
                 ('run2template_xfm', 'inputnode.run2template_xfm'),
             ]),
             (bold_native_wf, ds_bold_std_wf, [('outputnode.t2star_map', 'inputnode.t2star')]),
