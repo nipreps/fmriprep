@@ -404,9 +404,8 @@ def test_bold_fit_medic_boldref(
         assert 'sbref_fmap' not in node_names
         if not corrected:
             assert ('out_file', 'fieldmap') in edge('boldref_fmap', 'unwarp_boldref')
-    # Dummy scans are skipped by the single-frame and early references only
-    skips = ('dummy_scans', 'skip_vols') in edge('hmcref_buffer', 'boldref_fmap')
-    assert skips is (medic_boldref in ('first-field', 'early-field'))
+    # Every reference mode skips dummy scans
+    assert ('dummy_scans', 'skip_vols') in edge('hmcref_buffer', 'boldref_fmap')
 
 
 def test_bold_fit_medic_precomputed_run_boldref(bids_root: Path, tmp_path: Path, monkeypatch):

@@ -453,7 +453,8 @@ def init_bold_fit_wf(
         # The dynamic fieldmap is on the grid of the BOLD series, one volume per frame,
         # each at the head position of its frame. Move each frame's field into boldref
         # space with the head-motion transforms, then average them, select the first
-        # frame after the dummy scans, or average the early frames with little motion.
+        # frame, or average the early frames with little motion. All modes start
+        # after the dummy scans.
         if not register_sbref:
             config.loggers.workflow.info(
                 'Stage 3: Dynamic fieldmap on the BOLD grid - skipping registration'
@@ -476,12 +477,13 @@ def init_bold_fit_wf(
             (inputnode, check_fmap, [('fmap', 'fieldmap')]),
             (hmcref_buffer, check_fmap, [('bold_file', 'bold_file')]),
             (check_fmap, boldref_fmap, [('out_file', 'in_file')]),
-            (hmcref_buffer, boldref_fmap, [('boldref', 'ref_file')]),
+            (hmcref_buffer, boldref_fmap, [
+                ('boldref', 'ref_file'),
+                ('dummy_scans', 'skip_vols'),
+            ]),
             (hmc_buffer, boldref_fmap, [('hmc_xforms', 'transforms')]),
             (boldref_fmap, outputnode, [('out_file', 'fieldmap')]),
         ])  # fmt:skip
-        if medic_boldref in ('first-field', 'early-field'):
-            workflow.connect([(hmcref_buffer, boldref_fmap, [('dummy_scans', 'skip_vols')])])
         if not register_sbref:
             # Otherwise, the registered SBRef is connected in Stage 4
             workflow.connect([(hmcref_buffer, outputnode, [('boldref', 'sdc_boldref')])])
