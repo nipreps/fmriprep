@@ -601,6 +601,7 @@ def init_bold_fit_wf(
                 mem_gb=mem_gb['resampled'],
             )
 
+            corrected_bold.inputs.fieldmap_space = 'source'
             if jacobian:
                 corrected_bold.inputs.fieldmap_gradient = 'estimate'
 
@@ -1026,6 +1027,7 @@ def init_bold_native_wf(
         # A dynamic fieldmap is on the grid of the BOLD series, one volume per frame,
         # and is passed to the resampler as is.
         workflow.connect([(inputnode, boldref_bold, [('fmap', 'fieldmap')])])
+        boldref_bold.inputs.fieldmap_space = 'source'
 
         if jacobian:
             boldref_bold.inputs.fieldmap_gradient = 'estimate'

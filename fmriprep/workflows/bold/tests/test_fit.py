@@ -201,12 +201,14 @@ def test_bold_fit_hmc_method(bids_root, monkeypatch, hmc_method, node):
 @pytest.mark.parametrize('task', ['rest', 'nback'])
 @pytest.mark.parametrize('fieldmap_id', ['phasediff', 'medic', None])
 @pytest.mark.parametrize('run_stc', [True, False])
+@pytest.mark.parametrize('jacobian', [True, False])
 def test_bold_native(
     bids_root: Path,
     tmp_path: Path,
     task: str,
     fieldmap_id: str | None,
     run_stc: bool,
+    jacobian: bool,
 ):
     output_dir = tmp_path / 'output'
     output_dir.mkdir()
@@ -233,6 +235,7 @@ def test_bold_native(
             bold_series=bold_series,
             fieldmap_id=fieldmap_id,
             dynamic_fieldmap=fieldmap_id == 'medic',
+            jacobian=jacobian,
             omp_nthreads=1,
         )
 
@@ -244,6 +247,9 @@ def test_bold_native(
         assert 'boldref_fmap' not in wf.list_node_names()
         inputnode, boldref_bold = wf.get_node('inputnode'), wf.get_node('boldref_bold')
         assert ('fmap', 'fieldmap') in wf._graph.get_edge_data(inputnode, boldref_bold)['connect']
+        assert boldref_bold.inputs.fieldmap_space == 'source'
+        assert 'fmap_grad' not in wf.list_node_names()
+        assert (boldref_bold.inputs.fieldmap_gradient == 'estimate') is jacobian
     elif fieldmap_id:
         assert 'boldref_fmap' in wf.list_node_names()
 
@@ -267,45 +273,8 @@ def test_bold_volumetric_resample_dynamic(dynamic_fieldmap: bool, jacobian: bool
     if dynamic_fieldmap:
         inputnode, resample = wf.get_node('inputnode'), wf.get_node('resample')
         assert ('fmap', 'fieldmap') in wf._graph.get_edge_data(inputnode, resample)['connect']
+        assert resample.inputs.fieldmap_space == 'source'
         assert (resample.inputs.fieldmap_gradient == 'estimate') is jacobian
-
-
-@pytest.mark.parametrize('jacobian', [True, False])
-def test_bold_dynamic_jacobian(bids_root: Path, jacobian: bool):
-    """The gradient of a dynamic fieldmap is estimated by the resampler with the Jacobian."""
-    func = bids_root / 'sub-01' / 'func'
-    bold_series = [str(func / 'sub-01_task-rest_run-1_bold.nii.gz')]
-    img = nb.Nifti1Image(np.zeros((10, 10, 10, 10)), np.eye(4))
-    img.to_filename(bold_series[0])
-    img.slicer[..., 0].to_filename(func / 'sub-01_task-rest_run-1_sbref.nii.gz')
-
-    with mock_config(bids_dir=bids_root):
-        config.workflow.bold2anat_init = 't1w'
-        native_wf = init_bold_native_wf(
-            bold_series=bold_series,
-            fieldmap_id='medic',
-            dynamic_fieldmap=True,
-            jacobian=jacobian,
-            omp_nthreads=1,
-        )
-        fit_wf = init_bold_fit_wf(
-            bold_series=bold_series,
-            fieldmap_id='medic',
-            dynamic_fieldmap=True,
-            jacobian=jacobian,
-            omp_nthreads=1,
-        )
-
-    for wf, grad_name, resample_name in (
-        (native_wf, 'fmap_grad', 'boldref_bold'),
-        (fit_wf, 'boldref_grad', 'unwarp_boldref'),
-    ):
-        assert wf.get_node(grad_name) is None
-        resample = wf.get_node(resample_name)
-        assert (resample.inputs.fieldmap_gradient == 'estimate') is jacobian
-
-    # The averaged field is on the grid of the coregistration reference
-    assert fit_wf.get_node('unwarp_boldref').inputs.fieldmap_space == 'source'
 
 
 @pytest.mark.parametrize('sbref', [True, False])
@@ -351,6 +320,8 @@ def test_bold_fit_medic_boldref(
     corrected = medic_boldref == 'corrected-bold'
     node_names = wf.list_node_names()
     assert ('corrected_bold' in node_names) is corrected
+    # The gradient is estimated by the resampler, never reconstructed
+    assert 'boldref_grad' not in node_names
     assert ('unwarp_boldref' in node_names) is not corrected
     # The SBRef is not used for a reference built from the corrected BOLD series
     uses_sbref = sbref and not corrected
@@ -366,6 +337,7 @@ def test_bold_fit_medic_boldref(
         assert ('hmc_xforms', 'transforms') in edge('hmc_buffer', 'corrected_bold')
         assert ('dummy_scans', 'skip_vols') in edge('hmcref_buffer', 'corrected_boldref')
         resample = wf.get_node('corrected_bold')
+        assert resample.inputs.fieldmap_space == 'source'
     else:
         assert ('boldref', 'ref_file') in edge('hmcref_buffer', 'unwarp_boldref')
         resample = wf.get_node('unwarp_boldref')

@@ -35,18 +35,16 @@ class ResampleSeriesInputSpec(TraitedSpec):
     )
     fieldmap = File(
         exists=True,
-        desc='Fieldmap (Hz): a 3D field in the space of ref_file, or a 4D field on the grid '
-        'of in_file, with one volume per volume of in_file, each in the undistorted space '
-        'of that volume before head-motion correction',
+        desc='Fieldmap (Hz), in the space given by fieldmap_space',
     )
     fieldmap_space = traits.Enum(
         'target',
         'source',
-        desc="Space of fieldmap: 'target', a field in the space of ref_file, applied to every "
-        "volume of in_file; or 'source', a field on the grid of in_file, in the undistorted "
-        'space of each volume before head-motion correction, with one volume per volume of '
-        'in_file. A 3D source-space fieldmap applies to a 3D in_file. If unset, a 4D fieldmap '
-        "is 'source' and a 3D fieldmap is 'target'.",
+        usedefault=True,
+        desc="Space of fieldmap: 'target', a 3D field in the space of ref_file, applied to "
+        "every volume of in_file; or 'source', a field on the grid of in_file, in the "
+        'undistorted space of each volume before head-motion correction, with one volume per '
+        'volume of in_file (a 3D source-space field applies to a 3D in_file).',
     )
     ro_time = traits.Float(desc='EPI readout time (s).')
     pe_dir = traits.Enum(
@@ -63,9 +61,9 @@ class ResampleSeriesInputSpec(TraitedSpec):
         'estimate',
         requires=['fieldmap'],
         desc='Fieldmap gradient (Hz/mm) in the space of fieldmap. '
-        'For 3D fieldmaps, this should be sampled into the reference space; '
-        'For 4D fieldmaps, use the string "estimate" to estimate the gradient '
-        'using central differences. '
+        'For a target-space fieldmap, this should be sampled into the reference space; '
+        'for a source-space fieldmap (3D or 4D), use the string "estimate" to estimate '
+        'the gradient using central differences. '
         'If provided, intensities are modulated by the Jacobian of the distortion.',
     )
     num_threads = traits.Int(1, usedefault=True, desc='Number of threads to use for resampling')
@@ -115,10 +113,7 @@ class ResampleSeries(SimpleInterface):
                 case _:
                     fieldmap_gradient = None
 
-            # fieldmap_space == 'source' is a proxy for dynamic
-            fieldmap_space = self.inputs.fieldmap_space or (
-                'source' if fieldmap.ndim == 4 else 'target'
-            )
+            fieldmap_space = self.inputs.fieldmap_space
             if fieldmap_space == 'source' and fieldmap.ndim == 3:
                 # One field for one volume
                 fieldmap = nb.Nifti1Image(

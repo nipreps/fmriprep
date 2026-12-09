@@ -405,6 +405,7 @@ def test_ResampleSeries_dynamic_fieldmap_las(tmp_path, pe_dir):
             in_file=str(tmp_path / 'bold.nii.gz'),
             ref_file=str(tmp_path / 'bold.nii.gz'),
             fieldmap=str(tmp_path / f'{name}.nii.gz'),
+            fieldmap_space='target' if name == 'fmap3d' else 'source',
             pe_dir=pe_dir,
             ro_time=0.05,
             order=1,
@@ -430,6 +431,7 @@ def test_ResampleSeries_dynamic_jacobian(tmp_path):
         in_file=str(tmp_path / 'bold.nii.gz'),
         ref_file=str(tmp_path / 'bold.nii.gz'),
         fieldmap=str(tmp_path / 'fmap.nii.gz'),
+        fieldmap_space='source',
         fieldmap_gradient='estimate',
         pe_dir='j',
         ro_time=0.05,
@@ -441,6 +443,23 @@ def test_ResampleSeries_dynamic_jacobian(tmp_path):
     np.testing.assert_allclose(
         modulated, np.broadcast_to([1 + 0.05 * s for s in slopes], modulated.shape), atol=1e-5
     )
+
+
+def test_ResampleSeries_4d_fieldmap_needs_source(tmp_path):
+    """A 4D fieldmap is not a target-space field: fieldmap_space must say 'source'."""
+    shape = (12, 12, 12)
+    affine = np.diag([2.0, 2.0, 2.0, 1.0])
+    nb.Nifti1Image(np.ones((*shape, 2), dtype='f4'), affine).to_filename(tmp_path / 'bold.nii.gz')
+    nb.Nifti1Image(np.ones((*shape, 2), dtype='f4'), affine).to_filename(tmp_path / 'fmap.nii.gz')
+
+    with pytest.raises(ValueError, match='target-space fieldmap'):
+        ResampleSeries(
+            in_file=str(tmp_path / 'bold.nii.gz'),
+            ref_file=str(tmp_path / 'bold.nii.gz'),
+            fieldmap=str(tmp_path / 'fmap.nii.gz'),
+            pe_dir='j',
+            ro_time=0.05,
+        ).run(cwd=tmp_path)
 
 
 @pytest.mark.parametrize('pe_dir', ['i', 'i-', 'j', 'j-'])
@@ -469,6 +488,7 @@ def test_ResampleSeries_dynamic_jacobian_stored_flipped(tmp_path, pe_dir):
             in_file=str(tmp_path / f'bold_{name}.nii.gz'),
             ref_file=str(tmp_path / 'ref.nii.gz'),
             fieldmap=str(tmp_path / f'fmap_{name}.nii.gz'),
+            fieldmap_space='source',
             fieldmap_gradient='estimate',
             pe_dir=code,
             ro_time=0.05,
@@ -501,6 +521,7 @@ def test_ResampleSeries_source_fieldmap_3d(tmp_path):
         in_file=str(tmp_path / 'bold.nii.gz'),
         ref_file=str(tmp_path / 'bold.nii.gz'),
         fieldmap=str(tmp_path / 'fmap.nii.gz'),
+        fieldmap_space='source',
         **kwargs,
     ).run(cwd=tmp_path)
     expected = np.asanyarray(nb.load(series.outputs.out_file).dataobj)

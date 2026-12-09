@@ -188,6 +188,7 @@ def init_bold_volumetric_resample_wf(
         # A dynamic fieldmap is on the grid of the BOLD series, one volume per frame,
         # and is passed to the resampler as is.
         workflow.connect([(inputnode, resample, [('fmap', 'fieldmap')])])
+        resample.inputs.fieldmap_space = 'source'
 
         if jacobian:
             resample.inputs.fieldmap_gradient = 'estimate'
