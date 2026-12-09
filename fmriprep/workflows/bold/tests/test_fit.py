@@ -8,19 +8,13 @@ from nipype.pipeline.engine.utils import generate_expanded_graph
 from niworkflows.utils.testing import generate_bids_skeleton
 
 from .... import config
+from ....interfaces.resampling import ReduceSeries
 from ....utils.bids import collect_func_derivatives, dismiss_echo, extract_entities
 from ....utils.testing import write_derivatives
 from ...tests import mock_config
 from ...tests.layouts import get_layout
 from ..apply import init_bold_volumetric_resample_wf
-from ..fit import (
-    _early_mean_series,
-    _mean_series,
-    _select_volume,
-    get_sbrefs,
-    init_bold_fit_wf,
-    init_bold_native_wf,
-)
+from ..fit import get_sbrefs, init_bold_fit_wf, init_bold_native_wf
 
 
 @pytest.fixture(scope='module', autouse=True)
@@ -174,9 +168,9 @@ def test_bold_fit_precomputes(
     if fieldmap_id == 'medic':
         # A dynamic fieldmap is averaged in boldref space, not registered or reconstructed
         node_names = wf.list_node_names()
-        assert 'boldref_fmap_series' in node_names
+        assert 'boldref_fmap' in node_names
         assert not any(name.startswith(('fmapreg_wf.', 'ds_fmapreg_wf.')) for name in node_names)
-        inputnode, series = wf.get_node('inputnode'), wf.get_node('boldref_fmap_series')
+        inputnode, series = wf.get_node('inputnode'), wf.get_node('boldref_fmap')
         assert ('fmap', 'in_file') in wf._graph.get_edge_data(inputnode, series)['connect']
 
 
@@ -311,11 +305,10 @@ def test_bold_fit_medic_boldref(
     def edge(src, dst):
         return wf._graph.get_edge_data(wf.get_node(src), wf.get_node(dst))['connect']
 
-    fmap_reduce = wf.get_node('boldref_fmap').inputs.function_str
-    reducer = {'first-field': '_select_volume', 'early-field': '_early_mean_series'}.get(
-        medic_boldref, '_mean_series'
-    )
-    assert f'def {reducer}(' in fmap_reduce
+    boldref_fmap = wf.get_node('boldref_fmap')
+    assert isinstance(boldref_fmap.interface, ReduceSeries)
+    method = {'first-field': 'first', 'early-field': 'early'}.get(medic_boldref, 'mean')
+    assert boldref_fmap.inputs.method == method
 
     corrected = medic_boldref == 'corrected-bold'
     node_names = wf.list_node_names()
@@ -330,12 +323,21 @@ def test_bold_fit_medic_boldref(
     assert any(name.startswith('sbref2hmc_wf.') for name in node_names) is uses_sbref
 
     # The fieldmap is in the space of the HMC boldref
-    assert ('boldref', 'ref_file') in edge('hmcref_buffer', 'boldref_fmap_series')
+    assert 'boldref_fmap_series' not in node_names
+    assert ('fmap', 'in_file') in edge('inputnode', 'boldref_fmap')
+    assert ('boldref', 'ref_file') in edge('hmcref_buffer', 'boldref_fmap')
+    assert ('hmc_xforms', 'transforms') in edge('hmc_buffer', 'boldref_fmap')
 
     if corrected:
         assert ('fmap', 'fieldmap') in edge('inputnode', 'corrected_bold')
         assert ('hmc_xforms', 'transforms') in edge('hmc_buffer', 'corrected_bold')
+        corrected_boldref = wf.get_node('corrected_boldref')
+        assert isinstance(corrected_boldref.interface, ReduceSeries)
+        assert corrected_boldref.inputs.method == 'mean'
         assert ('dummy_scans', 'skip_vols') in edge('hmcref_buffer', 'corrected_boldref')
+        # The corrected frames are already in boldref space
+        assert not wf._graph.has_edge(wf.get_node('hmc_buffer'), corrected_boldref)
+        assert 'ref_file' not in [c[1] for c in edge('corrected_bold', 'corrected_boldref')]
         resample = wf.get_node('corrected_bold')
         assert resample.inputs.fieldmap_space == 'source'
     else:
@@ -361,116 +363,6 @@ def test_bold_fit_medic_boldref(
         assert 'sbref_fmap' not in node_names
         if not corrected:
             assert ('out_file', 'fieldmap') in edge('boldref_fmap', 'unwarp_boldref')
-    if medic_boldref == 'first-field':
-        assert ('dummy_scans', 'index') in edge('hmcref_buffer', 'boldref_fmap')
-    if medic_boldref == 'early-field':
-        assert ('dummy_scans', 'skip_vols') in edge('hmcref_buffer', 'boldref_fmap')
-        assert ('hmc_xforms', 'hmc_xforms') in edge('hmc_buffer', 'boldref_fmap')
-
-
-def test_select_volume(tmp_path: Path, monkeypatch):
-    """One volume of a 4D image is selected; a 3D image is passed through."""
-    monkeypatch.chdir(tmp_path)
-    data = np.arange(2 * 3 * 4 * 5, dtype='int16').reshape((2, 3, 4, 5))
-    affine = np.diag([2.0, 2.0, 3.0, 1.0])
-    nb.Nifti1Image(data, affine).to_filename(tmp_path / 'series.nii.gz')
-    nb.Nifti1Image(data[..., 0], affine).to_filename(tmp_path / 'volume.nii.gz')
-
-    selected = nb.load(_select_volume(str(tmp_path / 'series.nii.gz'), 2))
-    assert selected.shape == (2, 3, 4)
-    assert selected.get_data_dtype() == np.float32
-    assert np.allclose(selected.affine, affine)
-    assert np.allclose(selected.get_fdata(), data[..., 2])
-
-    # An index past the end selects the last volume
-    last = nb.load(_select_volume(str(tmp_path / 'series.nii.gz'), 9))
-    assert np.allclose(last.get_fdata(), data[..., -1])
-
-    volume = str(tmp_path / 'volume.nii.gz')
-    assert _select_volume(volume, 2) == volume
-
-
-def test_early_mean_series(tmp_path: Path, monkeypatch):
-    """Early volumes close to the first one after the dummy scans are averaged."""
-    import nitransforms as nt
-
-    monkeypatch.chdir(tmp_path)
-    n_vols = 8
-    data = np.arange(2 * 3 * 4 * n_vols, dtype='int16').reshape((2, 3, 4, n_vols))
-    affine = np.diag([2.0, 2.0, 3.0, 1.0])
-    nb.Nifti1Image(data, affine).to_filename(tmp_path / 'series.nii.gz')
-    nb.Nifti1Image(data[..., 0], affine).to_filename(tmp_path / 'volume.nii.gz')
-
-    # Head positions: volumes 3 and 5 move 1 mm, volume 6 rotates 2 degrees
-    matrices = np.tile(np.eye(4), (n_vols, 1, 1))
-    matrices[:, 0, 3] = 0.1
-    matrices[3, 0, 3] = 1.1
-    matrices[5, 1, 3] = 1.0
-    angle = np.deg2rad(2.0)
-    matrices[6, :2, :2] = [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
-    xfm_file = tmp_path / 'hmc.txt'
-    nt.linear.LinearTransformsMapping(matrices).to_filename(xfm_file, fmt='itk')
-
-    def early_mean(**kwargs):
-        return nb.load(
-            _early_mean_series(str(tmp_path / 'series.nii.gz'), str(xfm_file), **kwargs)
-        )
-
-    # Volume 0 is a dummy scan; volume 1 is the base
-    mean = early_mean(skip_vols=1, n_vols=30)
-    assert mean.shape == (2, 3, 4)
-    assert mean.get_data_dtype() == np.float32
-    assert np.allclose(mean.affine, affine)
-    assert np.allclose(mean.get_fdata(), data[..., [1, 2, 4, 7]].mean(axis=-1))
-
-    # The window is limited to n_vols volumes
-    window = early_mean(skip_vols=1, n_vols=3)
-    assert np.allclose(window.get_fdata(), data[..., [1, 2]].mean(axis=-1))
-
-    # A looser threshold keeps the translated volumes, but not the rotated one
-    loose = early_mean(skip_vols=1, max_rmsd=1.2)
-    assert np.allclose(loose.get_fdata(), data[..., [1, 2, 3, 4, 5, 7]].mean(axis=-1))
-
-    # If skip_vols leaves no volumes, the window starts at the first volume
-    assert np.allclose(
-        early_mean(skip_vols=n_vols).get_fdata(), data[..., [0, 1, 2, 4, 7]].mean(axis=-1)
-    )
-
-    volume = str(tmp_path / 'volume.nii.gz')
-    assert _early_mean_series(volume, str(xfm_file)) == volume
-
-    # The transforms must match the volumes
-    nt.linear.LinearTransformsMapping(matrices[:-1]).to_filename(tmp_path / 'short.txt', fmt='itk')
-    with pytest.raises(ValueError, match='head-motion transforms'):
-        _early_mean_series(str(tmp_path / 'series.nii.gz'), str(tmp_path / 'short.txt'))
-
-
-def test_mean_series(tmp_path: Path, monkeypatch):
-    """A 4D image is averaged over time; a 3D image is passed through."""
-    monkeypatch.chdir(tmp_path)
-    data = np.arange(2 * 3 * 4 * 5, dtype='int16').reshape((2, 3, 4, 5))
-    affine = np.diag([2.0, 2.0, 3.0, 1.0])
-    nb.Nifti1Image(data, affine).to_filename(tmp_path / 'series.nii.gz')
-    nb.Nifti1Image(data[..., 0], affine).to_filename(tmp_path / 'volume.nii.gz')
-
-    mean = nb.load(_mean_series(str(tmp_path / 'series.nii.gz')))
-    assert mean.shape == (2, 3, 4)
-    assert mean.get_data_dtype() == np.float32
-    assert np.allclose(mean.affine, affine)
-    assert np.allclose(mean.get_fdata(), data.mean(axis=-1))
-
-    volume = nb.load(_mean_series(str(tmp_path / 'volume.nii.gz')))
-    assert np.allclose(volume.get_fdata(), data[..., 0])
-
-
-def test_mean_series_skip_vols(tmp_path: Path, monkeypatch):
-    """The first volumes are left out of the average, unless that leaves none."""
-    monkeypatch.chdir(tmp_path)
-    data = np.arange(2 * 3 * 4 * 5, dtype='int16').reshape((2, 3, 4, 5))
-    nb.Nifti1Image(data, np.eye(4)).to_filename(tmp_path / 'series.nii.gz')
-
-    mean = nb.load(_mean_series(str(tmp_path / 'series.nii.gz'), 2))
-    assert np.allclose(mean.get_fdata(), data[..., 2:].mean(axis=-1))
-
-    mean = nb.load(_mean_series(str(tmp_path / 'series.nii.gz'), 5))
-    assert np.allclose(mean.get_fdata(), data.mean(axis=-1))
+    # Dummy scans are skipped by the single-frame and early references only
+    skips = ('dummy_scans', 'skip_vols') in edge('hmcref_buffer', 'boldref_fmap')
+    assert skips is (medic_boldref in ('first-field', 'early-field'))

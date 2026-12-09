@@ -39,6 +39,7 @@ from ...interfaces.resampling import (
     DistortionParameters,
     ReconstructFieldmap,
     ReconstructGradient,
+    ReduceSeries,
     ResampleSeries,
 )
 from ...utils.bids import extract_entities
@@ -430,43 +431,24 @@ def init_bold_fit_wf(
             'Stage 3: Dynamic fieldmap on the BOLD grid - skipping registration'
         )
 
-        boldref_fmap_series = pe.Node(
-            ResampleSeries(order=1, mode='nearest'),
-            name='boldref_fmap_series',
+        boldref_fmap = pe.Node(
+            ReduceSeries(
+                method={'first-field': 'first', 'early-field': 'early'}.get(medic_boldref, 'mean'),
+                num_threads=omp_nthreads,
+            ),
+            name='boldref_fmap',
             n_procs=omp_nthreads,
             mem_gb=mem_gb['resampled'],
         )
-        if medic_boldref == 'first-field':
-            boldref_fmap = pe.Node(
-                niu.Function(function=_select_volume, output_names=['out_file']),
-                name='boldref_fmap',
-                mem_gb=mem_gb['resampled'],
-            )
-            workflow.connect([(hmcref_buffer, boldref_fmap, [('dummy_scans', 'index')])])
-        elif medic_boldref == 'early-field':
-            boldref_fmap = pe.Node(
-                niu.Function(function=_early_mean_series, output_names=['out_file']),
-                name='boldref_fmap',
-                mem_gb=mem_gb['resampled'],
-            )
-            workflow.connect([
-                (hmcref_buffer, boldref_fmap, [('dummy_scans', 'skip_vols')]),
-                (hmc_buffer, boldref_fmap, [('hmc_xforms', 'hmc_xforms')]),
-            ])  # fmt:skip
-        else:
-            boldref_fmap = pe.Node(
-                niu.Function(function=_mean_series, output_names=['out_file']),
-                name='boldref_fmap',
-                mem_gb=mem_gb['resampled'],
-            )
 
         workflow.connect([
-            (inputnode, boldref_fmap_series, [('fmap', 'in_file')]),
-            (hmcref_buffer, boldref_fmap_series, [('boldref', 'ref_file')]),
-            (hmc_buffer, boldref_fmap_series, [('hmc_xforms', 'transforms')]),
-            (boldref_fmap_series, boldref_fmap, [('out_file', 'in_file')]),
+            (inputnode, boldref_fmap, [('fmap', 'in_file')]),
+            (hmcref_buffer, boldref_fmap, [('boldref', 'ref_file')]),
+            (hmc_buffer, boldref_fmap, [('hmc_xforms', 'transforms')]),
             (boldref_fmap, outputnode, [('out_file', 'fieldmap')]),
         ])  # fmt:skip
+        if medic_boldref in ('first-field', 'early-field'):
+            workflow.connect([(hmcref_buffer, boldref_fmap, [('dummy_scans', 'skip_vols')])])
         if not register_sbref:
             # Otherwise, the registered SBRef is connected in Stage 4
             workflow.connect([(hmcref_buffer, outputnode, [('boldref', 'sdc_boldref')])])
@@ -596,7 +578,7 @@ def init_bold_fit_wf(
                 mem_gb=mem_gb['resampled'],
             )
             corrected_boldref = pe.Node(
-                niu.Function(function=_mean_series, output_names=['out_file']),
+                ReduceSeries(method='mean'),
                 name='corrected_boldref',
                 mem_gb=mem_gb['resampled'],
             )
@@ -1105,115 +1087,3 @@ def _select_ref(sbref_files, boldref_files):
 
     refs = sbref_files or boldref_files
     return listify(refs)[0]
-
-
-def _mean_series(in_file, skip_vols=0):
-    """Average a 4D image over time, after the first ``skip_vols`` volumes.
-
-    All volumes are averaged if ``skip_vols`` leaves none.
-    """
-    from pathlib import Path
-
-    import nibabel as nb
-    import numpy as np
-
-    img = nb.load(in_file)
-    data = np.asanyarray(img.dataobj, dtype='float32')
-    if data.ndim == 4:
-        skip_vols = int(skip_vols or 0)
-        data = data[..., skip_vols:] if skip_vols < data.shape[-1] else data
-        data = data.mean(axis=-1)
-
-    header = img.header.copy()
-    header.set_data_dtype('float32')
-    out_file = Path(Path(in_file).name.split('.')[0] + '_mean.nii.gz').absolute()
-    img.__class__(data, img.affine, header).to_filename(out_file)
-    return str(out_file)
-
-
-def _early_mean_series(in_file, hmc_xforms, skip_vols=0, n_vols=30, max_rmsd=0.5):
-    """Average the early volumes of a 4D image that stay close to the first one.
-
-    The window holds the ``n_vols`` volumes after the first ``skip_vols``.
-    The first volume of the window is the base. Each volume is scored by the RMS
-    displacement of its head position from that of the base, over a sphere of
-    80 mm radius at the center of the image (as FSL's ``rmsdiff``), using the
-    head-motion transforms in ``hmc_xforms``. Volumes displaced by more than
-    ``max_rmsd`` mm are dropped, and the rest are averaged. The base volume is
-    always kept. If ``skip_vols`` leaves no volumes, the window starts at the
-    first volume.
-
-    A 3D image is returned as is.
-    """
-    from pathlib import Path
-
-    import nibabel as nb
-    import nitransforms as nt
-    import numpy as np
-    from nipype import logging
-
-    img = nb.load(in_file)
-    if img.ndim < 4:
-        return in_file
-
-    n_total = img.shape[-1]
-    start = int(skip_vols or 0)
-    start = start if start < n_total else 0
-    stop = min(start + int(n_vols), n_total)
-
-    matrices = nt.linear.load(hmc_xforms).matrix
-    if matrices.ndim == 2:
-        matrices = matrices[np.newaxis]
-    if matrices.shape[0] != n_total:
-        raise ValueError(
-            f'{matrices.shape[0]} head-motion transforms for {n_total} volumes in {in_file}'
-        )
-
-    # Displacement of each volume of the window from the base, in RAS+ mm
-    diff = matrices[start:stop] @ np.linalg.inv(matrices[start]) - np.eye(4)
-    center = img.affine @ np.append(0.5 * (np.array(img.shape[:3]) - 1), 1)
-    rot = diff[:, :3, :3]
-    trans = diff[:, :3, 3] + rot @ center[:3]
-    radius = 80.0
-    rmsd = np.sqrt(
-        np.sum(trans**2, axis=1)
-        + np.trace(rot.transpose(0, 2, 1) @ rot, axis1=1, axis2=2) * radius**2 / 5
-    )
-
-    keep = np.flatnonzero(rmsd <= max_rmsd)
-    window = np.asanyarray(img.dataobj[..., start:stop], dtype='float32')
-    data = window[..., keep].mean(axis=-1)
-    logging.getLogger('nipype.workflow').info(
-        f'Averaged {keep.size} of {stop - start} fieldmaps from volume {start} '
-        f'(RMS displacement from volume {start} at most {max_rmsd} mm)'
-    )
-
-    header = img.header.copy()
-    header.set_data_dtype('float32')
-    out_file = Path(Path(in_file).name.split('.')[0] + '_earlymean.nii.gz').absolute()
-    img.__class__(data, img.affine, header).to_filename(out_file)
-    return str(out_file)
-
-
-def _select_volume(in_file, index=0):
-    """Select one volume of a 4D image; the last one if ``index`` is past the end.
-
-    A 3D image is returned as is.
-    """
-    from pathlib import Path
-
-    import nibabel as nb
-    import numpy as np
-
-    img = nb.load(in_file)
-    if img.ndim < 4:
-        return in_file
-
-    index = min(int(index or 0), img.shape[-1] - 1)
-    data = np.asanyarray(img.dataobj[..., index], dtype='float32')
-
-    header = img.header.copy()
-    header.set_data_dtype('float32')
-    out_file = Path(Path(in_file).name.split('.')[0] + f'_vol{index}.nii.gz').absolute()
-    img.__class__(data, img.affine, header).to_filename(out_file)
-    return str(out_file)
