@@ -386,8 +386,8 @@ def _smooth_field(rng, shape, amplitude=20.0):
 
 
 @pytest.mark.parametrize('pe_dir', ['i', 'i-', 'j', 'j-'])
-def test_ResampleSeries_dynamic_fieldmap_reoriented(tmp_path, pe_dir):
-    """A 4D fieldmap is reoriented with a non-RAS source.
+def test_ResampleSeries_dynamic_fieldmap_las(tmp_path, pe_dir):
+    """A 4D fieldmap on the grid of a series stored LAS is used as stored.
 
     Without head motion, the same field for every volume matches a 3D fieldmap.
     """
@@ -444,10 +444,10 @@ def test_ResampleSeries_dynamic_jacobian(tmp_path):
 
 
 @pytest.mark.parametrize('pe_dir', ['i', 'i-', 'j', 'j-'])
-def test_ResampleSeries_dynamic_jacobian_reoriented(tmp_path, pe_dir):
-    """A 4D fieldmap and its gradient are reoriented with a non-RAS source.
+def test_ResampleSeries_dynamic_jacobian_stored_flipped(tmp_path, pe_dir):
+    """A series and its 4D fieldmap stored with i reversed resample like their RAS copies.
 
-    The same data stored RAS and LAS give the same result.
+    The gradient for the Jacobian is estimated from each field as stored.
     """
     rng = np.random.default_rng(5)
     shape = (12, 14, 10)
