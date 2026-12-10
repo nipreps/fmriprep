@@ -421,9 +421,35 @@ def init_bold_fit_wf(
         and not run_boldref
         and medic_boldref != 'corrected-bold'
     )
+    # Register the coregistration reference to the reference of the field: the fieldmap
+    # reference for a static fieldmap, the HMC boldref for a dynamic fieldmap.
+    # The target of the registration is connected in Stage 4, when the coregistration
+    # reference is computed (not when a precomputed run_boldref is used).
+    register_fmap = register_sbref or bool(
+        fieldmap_id and not dynamic_fieldmap and not run2fmap_xform
+    )
 
-    # Stage 3: Register fieldmap to boldref and reconstruct in BOLD space
-    if fieldmap_id and dynamic_fieldmap:
+    # Stage 3: Reconstruct fieldmap in BOLD space
+    if fieldmap_id and not dynamic_fieldmap:
+        config.loggers.workflow.info('Stage 3: Adding fieldmap reconstruction workflow')
+
+        boldref_fmap = pe.Node(ReconstructFieldmap(inverse=[True]), name='boldref_fmap', mem_gb=1)
+
+        workflow.connect([
+            (inputnode, boldref_fmap, [
+                ('fmap_coeff', 'in_coeffs'),
+            ]),
+            (fmapref_buffer, boldref_fmap, [('out', 'target_ref_file')]),
+            (fmapreg_buffer, boldref_fmap, [('run2fmap_xfm', 'transforms')]),
+            (fmapref_buffer, outputnode, [('out', 'sdc_boldref')]),
+            (boldref_fmap, outputnode, [('out_file', 'fieldmap')]),
+        ])  # fmt:skip
+
+        if run2fmap_xform:
+            config.loggers.workflow.info(
+                'Stage 3: Found fieldmap transform - skipping registration'
+            )
+    elif fieldmap_id:
         # The dynamic fieldmap is on the grid of the BOLD series, one volume per frame,
         # each at the head position of its frame. Move each frame's field into boldref
         # space with the head-motion transforms, then average them, select the first
@@ -459,35 +485,9 @@ def init_bold_fit_wf(
         if not register_sbref:
             # Otherwise, the registered SBRef is connected in Stage 4
             workflow.connect([(hmcref_buffer, outputnode, [('boldref', 'sdc_boldref')])])
-    elif fieldmap_id:
-        config.loggers.workflow.info('Stage 3: Adding fieldmap reconstruction workflow')
-
-        boldref_fmap = pe.Node(ReconstructFieldmap(inverse=[True]), name='boldref_fmap', mem_gb=1)
-
-        workflow.connect([
-            (inputnode, boldref_fmap, [
-                ('fmap_coeff', 'in_coeffs'),
-            ]),
-            (fmapref_buffer, boldref_fmap, [('out', 'target_ref_file')]),
-            (fmapreg_buffer, boldref_fmap, [('run2fmap_xfm', 'transforms')]),
-            (fmapref_buffer, outputnode, [('out', 'sdc_boldref')]),
-            (boldref_fmap, outputnode, [('out_file', 'fieldmap')]),
-        ])  # fmt:skip
-
-        if run2fmap_xform:
-            config.loggers.workflow.info(
-                'Stage 3: Found fieldmap transform - skipping registration'
-            )
     else:
         config.loggers.workflow.info('No fieldmap correction - skipping Stage 3')
 
-    # Register the coregistration reference to the reference of the field: the fieldmap
-    # reference for a static fieldmap, the HMC boldref for a dynamic fieldmap.
-    # The target of the registration is connected in Stage 4, when the coregistration
-    # reference is computed (not when a precomputed run_boldref is used).
-    register_fmap = register_sbref or bool(
-        fieldmap_id and not dynamic_fieldmap and not run2fmap_xform
-    )
     if register_fmap:
         if register_sbref:
             config.loggers.workflow.info('Stage 3: Registering SBRef to the HMC boldref')
@@ -504,50 +504,50 @@ def init_bold_fit_wf(
             (fmapreg_wf, itk_mat2txt, [('outputnode.target2fmap_xfm', 'in_xfms')]),
         ])  # fmt:skip
 
-    if register_sbref:
-        # Register the SBRef to the HMC boldref. Both are distorted alike,
-        # so a rigid registration applies before the distortion is corrected.
-        # The transform is not saved as run2fmap: the corrected reference
-        # is resampled onto the HMC boldref grid, where the field already is.
-        fmapreg_wf.__desc__ = (
-            'The single-band reference was aligned with rigid registration '
-            'to the BOLD reference before distortion correction.\n'
-        )
-        hmcref_skullstrip_wf = init_skullstrip_bold_wf(name='hmcref_skullstrip_wf')
+        if not register_sbref:
+            fmapreg_source_files = pe.Node(
+                niu.Merge(2), name='fmapreg_source_files', run_without_submitting=True
+            )
 
-        workflow.connect([
-            (hmcref_buffer, hmcref_skullstrip_wf, [('boldref', 'inputnode.in_file')]),
-            (hmcref_buffer, fmapreg_wf, [('boldref', 'inputnode.fmap_ref')]),
-            (hmcref_skullstrip_wf, fmapreg_wf, [
-                ('outputnode.mask_file', 'inputnode.fmap_mask'),
-            ]),
-        ])  # fmt:skip
-    elif register_fmap:
-        fmapreg_source_files = pe.Node(
-            niu.Merge(2), name='fmapreg_source_files', run_without_submitting=True
-        )
+            ds_fmapreg_wf = init_ds_registration_wf(
+                source_file=bold_file,
+                bids_root=layout.root,
+                output_dir=config.execution.fmriprep_dir,
+                source='run',
+                dest=re.sub(r'[^a-zA-Z0-9]', '', fieldmap_id),
+                desc='fmap',
+                name='ds_fmapreg_wf',
+            )
 
-        ds_fmapreg_wf = init_ds_registration_wf(
-            source_file=bold_file,
-            bids_root=layout.root,
-            output_dir=config.execution.fmriprep_dir,
-            source='run',
-            dest=re.sub(r'[^a-zA-Z0-9]', '', fieldmap_id),
-            desc='fmap',
-            name='ds_fmapreg_wf',
-        )
+            workflow.connect([
+                (inputnode, fmapreg_wf, [
+                    ('fmap_ref', 'inputnode.fmap_ref'),
+                    ('fmap_mask', 'inputnode.fmap_mask'),
+                ]),
+                (inputnode, fmapreg_source_files, [('fmap_ref', 'in2')]),
+                (fmapref_buffer, fmapreg_source_files, [('out', 'in1')]),
+                (itk_mat2txt, ds_fmapreg_wf, [('out_xfm', 'inputnode.xform')]),
+                (fmapreg_source_files, ds_fmapreg_wf, [('out', 'inputnode.source_files')]),
+                (ds_fmapreg_wf, fmapreg_buffer, [('outputnode.xform', 'run2fmap_xfm')]),
+            ])  # fmt:skip
+        else:
+            # Register the SBRef to the HMC boldref. Both are distorted alike,
+            # so a rigid registration applies before the distortion is corrected.
+            # The transform is not saved as run2fmap: the corrected reference
+            # is resampled onto the HMC boldref grid, where the field already is.
+            fmapreg_wf.__desc__ = (
+                'The single-band reference was aligned with rigid registration '
+                'to the BOLD reference before distortion correction.\n'
+            )
+            hmcref_skullstrip_wf = init_skullstrip_bold_wf(name='hmcref_skullstrip_wf')
 
-        workflow.connect([
-            (inputnode, fmapreg_wf, [
-                ('fmap_ref', 'inputnode.fmap_ref'),
-                ('fmap_mask', 'inputnode.fmap_mask'),
-            ]),
-            (inputnode, fmapreg_source_files, [('fmap_ref', 'in2')]),
-            (fmapref_buffer, fmapreg_source_files, [('out', 'in1')]),
-            (itk_mat2txt, ds_fmapreg_wf, [('out_xfm', 'inputnode.xform')]),
-            (fmapreg_source_files, ds_fmapreg_wf, [('out', 'inputnode.source_files')]),
-            (ds_fmapreg_wf, fmapreg_buffer, [('outputnode.xform', 'run2fmap_xfm')]),
-        ])  # fmt:skip
+            workflow.connect([
+                (hmcref_buffer, hmcref_skullstrip_wf, [('boldref', 'inputnode.in_file')]),
+                (hmcref_buffer, fmapreg_wf, [('boldref', 'inputnode.fmap_ref')]),
+                (hmcref_skullstrip_wf, fmapreg_wf, [
+                    ('outputnode.mask_file', 'inputnode.fmap_mask'),
+                ]),
+            ])  # fmt:skip
 
     # Stage 4: Create coregistration reference
     if not run_boldref:
@@ -616,67 +616,18 @@ def init_bold_fit_wf(
                 ]),
             ])  # fmt:skip
 
-        if corrected_bold_ref:
-            # Correct each BOLD volume with its own fieldmap and head-motion transform,
-            # and average the corrected volumes after the dummy scans
-            distortion_params = pe.Node(
-                DistortionParameters(
-                    metadata=metadata,
-                    in_file=bold_file,
-                    fallback=config.workflow.fallback_total_readout_time,
-                ),
-                name='distortion_params',
-                run_without_submitting=True,
-            )
-            corrected_bold = pe.Node(
-                ResampleSeries(),
-                name='corrected_bold',
-                n_procs=omp_nthreads,
-                mem_gb=mem_gb['resampled'],
-            )
-            corrected_boldref = pe.Node(
-                ReduceSeries(method='mean'),
-                name='corrected_boldref',
-                mem_gb=mem_gb['resampled'],
-            )
+        # Used in both fieldmap branches, never connected otherwise
+        distortion_params = pe.Node(
+            DistortionParameters(
+                metadata=metadata,
+                in_file=bold_file,
+                fallback=config.workflow.fallback_total_readout_time,
+            ),
+            name='distortion_params',
+            run_without_submitting=True,
+        )
 
-            corrected_bold.inputs.fieldmap_space = 'source'
-            if jacobian:
-                corrected_bold.inputs.fieldmap_gradient = 'estimate'
-
-            workflow.connect([
-                (hmcref_buffer, corrected_bold, [
-                    ('bold_file', 'in_file'),
-                    ('boldref', 'ref_file'),
-                ]),
-                (hmc_buffer, corrected_bold, [('hmc_xforms', 'transforms')]),
-                (check_fmap, corrected_bold, [('out_file', 'fieldmap')]),
-                (distortion_params, corrected_bold, [
-                    ('readout_time', 'ro_time'),
-                    ('pe_direction', 'pe_dir'),
-                ]),
-                (corrected_bold, corrected_boldref, [('out_file', 'in_file')]),
-                (hmcref_buffer, corrected_boldref, [('dummy_scans', 'skip_vols')]),
-                (corrected_boldref, enhance_boldref_wf, [('out_file', 'inputnode.in_file')]),
-                (enhance_boldref_wf, ds_run_boldref_wf, [
-                    ('outputnode.bias_corrected_file', 'inputnode.boldref'),
-                ]),
-                (enhance_boldref_wf, ds_boldmask_wf, [
-                    ('outputnode.mask_file', 'inputnode.boldmask'),
-                ]),
-                (hmcref_buffer, coreg_ref_source_files, [('boldref', 'in1')]),
-            ])  # fmt:skip
-        elif fieldmap_id:
-            distortion_params = pe.Node(
-                DistortionParameters(
-                    metadata=metadata,
-                    in_file=bold_file,
-                    fallback=config.workflow.fallback_total_readout_time,
-                ),
-                name='distortion_params',
-                run_without_submitting=True,
-            )
-
+        if fieldmap_id and not corrected_bold_ref:
             unwarp_boldref = pe.Node(
                 ResampleSeries(),
                 name='unwarp_boldref',
@@ -767,6 +718,47 @@ def init_bold_fit_wf(
                     workflow.connect([
                         (boldref_fmap, unwarp_boldref, [('out_file', 'fieldmap')]),
                     ])  # fmt:skip
+        elif fieldmap_id:
+            # Correct each BOLD volume with its own fieldmap and head-motion transform,
+            # and average the corrected volumes after the dummy scans
+            corrected_bold = pe.Node(
+                ResampleSeries(),
+                name='corrected_bold',
+                n_procs=omp_nthreads,
+                mem_gb=mem_gb['resampled'],
+            )
+            corrected_boldref = pe.Node(
+                ReduceSeries(method='mean'),
+                name='corrected_boldref',
+                mem_gb=mem_gb['resampled'],
+            )
+
+            corrected_bold.inputs.fieldmap_space = 'source'
+            if jacobian:
+                corrected_bold.inputs.fieldmap_gradient = 'estimate'
+
+            workflow.connect([
+                (hmcref_buffer, corrected_bold, [
+                    ('bold_file', 'in_file'),
+                    ('boldref', 'ref_file'),
+                ]),
+                (hmc_buffer, corrected_bold, [('hmc_xforms', 'transforms')]),
+                (check_fmap, corrected_bold, [('out_file', 'fieldmap')]),
+                (distortion_params, corrected_bold, [
+                    ('readout_time', 'ro_time'),
+                    ('pe_direction', 'pe_dir'),
+                ]),
+                (corrected_bold, corrected_boldref, [('out_file', 'in_file')]),
+                (hmcref_buffer, corrected_boldref, [('dummy_scans', 'skip_vols')]),
+                (corrected_boldref, enhance_boldref_wf, [('out_file', 'inputnode.in_file')]),
+                (enhance_boldref_wf, ds_run_boldref_wf, [
+                    ('outputnode.bias_corrected_file', 'inputnode.boldref'),
+                ]),
+                (enhance_boldref_wf, ds_boldmask_wf, [
+                    ('outputnode.mask_file', 'inputnode.boldmask'),
+                ]),
+                (hmcref_buffer, coreg_ref_source_files, [('boldref', 'in1')]),
+            ])  # fmt:skip
         else:
             workflow.connect([
                 (enhance_boldref_wf, ds_run_boldref_wf, [
