@@ -73,7 +73,7 @@ resmon = []
 container = [
     "fmriprep[telemetry]",
     # templateflow extras
-    "datalad >= 1.8",
+    "datalad",
     "datalad-osf",
 ]
 telemetry = [
@@ -188,8 +188,11 @@ scikit-learn = ">=1.6"
 [tool.pixi.feature.container.dependencies]
 git = "*"
 nodejs = ">=20"
-# Modern botocore (required by datalad) needs python-dateutil < 3
-python-dateutil = "<3"
+
+[tool.pixi.feature.container.pypi-options.dependency-overrides]
+# botocore (via datalad) caps python-dateutil < 3 without a known incompatibility
+# (https://github.com/boto/botocore/pull/3715)
+python-dateutil = ">=2.1"
 
 [tool.pixi.feature.container.pypi-dependencies]
 git-annex = ">=10.20250721"
