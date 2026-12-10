@@ -116,10 +116,7 @@ class ResampleSeries(SimpleInterface):
 
             fieldmap_space = self.inputs.fieldmap_space
             if fieldmap_space == 'source' and fieldmap.ndim == 3:
-                # One field for one volume
-                fieldmap = nb.Nifti1Image(
-                    fieldmap.get_fdata(dtype='f4')[..., np.newaxis], fieldmap.affine
-                )
+                fieldmap = fieldmap.slicer[..., np.newaxis]
         else:
             fieldmap, fieldmap_gradient, fieldmap_space = None, None, 'target'
 
