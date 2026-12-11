@@ -1,20 +1,45 @@
 26.0.0 (TBD)
 ============
-First release of the 26.0.x series.
+New feature release in the 26.0.x series.
 
-This release adds alternative BOLD coregistration target spaces, selected with
-``--bold-coreg-level {run,session,subject}``.
+This release includes several significant features.
 
-Historically, fMRIPrep coregistered each BOLD run to the anatomical reference
-independently; this remains the default (``--bold-coreg-level run``). With
-``--bold-coreg-level session`` or ``subject``, the run references are first
-combined into a common boldref template, which is coregistered to the anatomical reference once.
-This writes the template image alongside ``from-run_to-<session|subject>`` and
-``from-<session|subject>_to-T1w`` transforms.
+Additionally, we are dropping support for Python 3.12 and below, adopting
+`SPEC 0000 <https://scientific-python.org/specs/spec-0000/>`__.
+Users who are installing fMRIPrep from source are encouraged to use
+`pixi <https://pixi.prefix.dev/>`__ to manage their Python environments.
 
-Additionally, several functional outputs have been renamed so the ``space`` and
-``from``/``to`` entities name the reference explicitly rather than the generic
-``boldref``.
+Precision imaging and session-wise processing
+---------------------------------------------
+
+This release adds features to improve workflows for users interested in precision imaging,
+or session-wise processing.
+The ``--bold-coreg-level {run,session,subject}`` flag enables the creation of a single
+BOLD reference template for each session or subject, which is then coregistered once to
+the anatomical reference, which can help reduce the apparent motion between runs.
+
+By default, the coregistration reference is constructed from all BOLD references in the
+session/subject in a manner that is "unbiased" (roughly equidistant from each run).
+In order to construct the reference aligned with a specific run, ``scans.tsv`` files
+containing a ``boldref_template`` column may be provided in the BIDS dataset
+(or a derivative dataset passed with the ``--derivatives`` flag).
+A value of ``target`` indicates the (unique) run to which the others should be aligned.
+A value of ``include`` indicates runs whose intensity values should be included in the
+template average.
+A value of ``n/a`` indicates runs whose intensity values should not be included,
+but all runs are aligned to the template.
+If no ``scans.tsv`` file is found, the implicit value of all runs is ``include``.
+
+In the derivatives directory, ``space-<run|session|subject>`` indicates data aligned
+to these BOLD reference templates, and ``to-<run|session|subject>`` and
+``from-<run|session|subject>`` indicate transforms to and from these templates.
+In some cases, this has resulted in the renaming of files from previous versions of fMRIPrep.
+
+See `Functional derivatives <https://fmriprep.org/en/stable/outputs.html#functional-derivatives>`__
+for more details on the outputs and their naming conventions.
+
+Controlling session-wise processing
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The ``--[no-]track-sessions`` flag is deprecated and has no effect.
 Instead, use the ``--session-label`` flag to restrict processing to only specific sessions,
@@ -25,6 +50,78 @@ Please note the following changes in behavior for multi-session data:
   * BIDS filters selecting sessions outside of ``--session-label`` now raise an error.
   * ``--subject-anatomical-reference sessionwise`` now raises an error if a requested
     session is not found, or if a subject has no sessions.
+
+MultiEcho Distortion Correction (MEDIC)
+---------------------------------------
+
+fMRIPrep 26.0 adds initial support for MultiEcho DIstortion Correction (MEDIC)
+`Van et al, 2026 <https://doi.org/10.1162/IMAG.a.1262/136622>`__.
+To enable MEDIC, set the ``B0FieldIdentifier`` and ``B0FieldSource`` fields.
+See `Dynamic fieldmaps
+(MEDIC) <https://fmriprep.org/en/stable/workflows.html#dynamic-fieldmaps-medic>`__
+for further details.
+
+MEDIC support should be considered experimental; we expect there will be further improvements
+in upcoming releases and are very interested in feedback from researchers with access to
+complex-valued multi-echo BOLD data.
+In particular, interactions with single-band reference images and how best to select
+the fieldmap to correct them for anatomical coregistration are still being evaluated.
+The ``--medic-boldref`` flag currently provides the options we are evaluating;
+these may be added to or removed from without warning as we learn more.
+See `Command-line arguments <https://fmriprep.org/en/latest/usage.html#command-line-arguments>`__
+for up-to-date options.
+
+Fieldmap reconstruction improvements
+------------------------------------
+
+This release uses the new `nipost <https://github.com/nipreps/nipost>`__ library to
+reconstruct fieldmaps and resample BOLD images/series into target spaces.
+Nipost includes improvements for calculating fieldmaps and their gradients that may
+change the precise outputs from previous versions of fMRIPrep.
+This mainly impacts voxels outside the field-of-view of the fieldmap (which typically
+does not include voxels inside the brain) and the use of Jacobian intensity correction.
+
+Jacobian intensity correction issues primarily impact correlational analyses;
+linear modeling or confound regression including motion parameters should see negligible
+differences.
+
+Merged pull requests
+--------------------
+
+* FIX: Validate SDC readout time during workflow construction (#3735)
+* FIX: Construct ``run2anat`` transforms in correct order (#3732)
+* FIX: Improve FreeSurfer ID predictability (#3607)
+* FIX: Avoid config overwrites during workflow build (#3689)
+* FIX: Assign proper buffernode field (#3686)
+* FIX: Fix SBRef sorting when ``EchoTime`` is missing (#3648)
+* FIX: Remove redundant fmap_boldref resample in ``desc-fmapCoreg_bold.svg`` report (#3640)
+* FIX: Restrict carpet plot crown mask to BOLD coverage (#3642)
+* FIX: Don't crash on non-string BIDS filter values (#3641)
+* FIX: Improve error handling in report generation (#3636)
+* FIX: Filter out part and echo entities before collecting functional derivatives (#3629)
+* FIX: Use continuous TPM-based procedure to calculate aCompCor masks (#3589)
+* ENH: Update to tedana 26.1.0 (#3749)
+* ENH: Integrate SDCFlows MEDIC distortion correction (#3736)
+* ENH: Update migas call (#3743)
+* ENH: Generate non-CompCor confounds at the resampling level (#3730)
+* ENH: Add support for using 3dvolreg in place of MCFLIRT (#3709)
+* ENH: Build BOLD coregistration template from selected runs (#3718)
+* ENH: Evaluate the Jacobian per-volume from analytic spline derivatives (#3707)
+* ENH: Upsample BOLD coregistration template (#3699)
+* ENH: Enable `--bold-coreg-level` to select a shared coregistration template (#3668)
+* ENH: Remove cohort entity and append cohort to space (#3627)
+* ENH: Ignore non-steady-state volumes in T2*/S0 estimation (#3556)
+* RF: Drop ensure_positive_cosines (#3748)
+* RF: Import motion param interfaces from niworkflows port (#3704)
+* RF: Transition to nipost derivatives collection and resampling (#3687)
+* DOC: Fix broken link to PyBIDS filter file example in FAQ (#3659)
+* TST: Generate derivative datasets to test workflow construction with precomputed derivatives (#3696)
+* MNT: Support sentry-sdk 3 in telemetry (#3729)
+* MNT: Drop Python 3.12 (#3716)
+* MNT: Run CI tests from locked pixi environments (#3712)
+* MNT: Add pre-release workflow (#3677)
+* MNT: Adopt spec0, test on 3.14 (#3667)
+* MNT: Add workflow to update pixi lock on PRs (#3560)
 
 
 25.2.8 (December 02, 2026)
