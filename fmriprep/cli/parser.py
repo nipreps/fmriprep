@@ -378,7 +378,7 @@ def _build_parser(**kwargs):
         action='store',
         nargs='+',
         default=[],
-        choices=['fieldmaps', 'slicetiming', 'sbref', 't2w', 'flair', 'fmap-jacobian'],
+        choices=['fieldmaps', 'medic', 'slicetiming', 'sbref', 't2w', 'flair', 'fmap-jacobian'],
         help='Ignore selected aspects of the input dataset to disable corresponding '
         'parts of the workflow (a space delimited list)',
     )
@@ -521,6 +521,18 @@ https://fmriprep.readthedocs.io/en/{currentv.base_version if is_release else 'la
             'The tool to use for head-motion correction. '
             'Note that 3dvolreg support is experimental, added for testing, '
             'and its parameters may change in patch releases. '
+            'This option is an expert option and may be removed without notice '
+            'in future releases.'
+        ),
+    )
+    g_conf.add_argument(
+        '--medic-boldref',
+        action='store',
+        default='mean-field',
+        choices=['mean-field', 'first-field', 'early-field', 'corrected-bold'],
+        help=(
+            'Coregistration reference for runs corrected with MEDIC. '
+            'Added for testing. '
             'This option is an expert option and may be removed without notice '
             'in future releases.'
         ),

@@ -82,6 +82,10 @@ sections:
       using <code>antsRegistration</code>.
       Overlaid on top of the co-registration results, the final BOLD mask is represented
       with a green contour for reference.
+      For dynamic fieldmaps (MEDIC), the fieldmap is already on the grid of the BOLD series
+      and is not registered; its reference is the BOLD reference used for head-motion
+      correction, and with a single-band reference the report compares the head-motion reference
+      with the corrected single-band reference, aligned to it.
     static: false
     subtitle: Alignment between the anatomical reference of the fieldmap and the BOLD reference
   - bids: {datatype: figures, desc: fieldmap, suffix: bold}

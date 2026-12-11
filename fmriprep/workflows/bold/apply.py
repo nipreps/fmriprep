@@ -19,6 +19,7 @@ def init_bold_volumetric_resample_wf(
     jacobian: bool,
     fallback_total_readout_time: str | float | None = None,
     fieldmap_id: str | None = None,
+    dynamic_fieldmap: bool = False,
     omp_nthreads: int = 1,
     name: str = 'bold_volumetric_resample_wf',
 ) -> pe.Workflow:
@@ -48,6 +49,9 @@ def init_bold_volumetric_resample_wf(
         BIDS metadata for BOLD file.
     fieldmap_id
         Fieldmap identifier, if fieldmap correction is to be applied.
+    dynamic_fieldmap
+        Whether the fieldmap is a per-volume 4D field on the grid of the BOLD
+        series, rather than B-spline coefficients.
     omp_nthreads
         Maximum number of threads an individual process may use.
     name
@@ -69,6 +73,8 @@ def init_bold_volumetric_resample_wf(
         If undefined, no motion correction is performed.
     run2fmap_xfm
         Affine transform from ``run_boldref`` to the fieldmap reference image.
+    fmap
+        Fieldmap in Hz, used only if ``dynamic_fieldmap``.
     fmap_ref
         Fieldmap reference image defining the valid field of view for the fieldmap.
     fmap_coeff
@@ -104,6 +110,7 @@ def init_bold_volumetric_resample_wf(
                 'motion_xfm',
                 # SDC
                 'run2fmap_xfm',
+                'fmap',
                 'fmap_ref',
                 'fmap_coeff',
                 # boldref template
@@ -167,6 +174,26 @@ def init_bold_volumetric_resample_wf(
         name='distortion_params',
         run_without_submitting=True,
     )
+
+    workflow.connect([
+        (inputnode, distortion_params, [('bold_file', 'in_file')]),
+        # Inject fieldmap correction into resample node
+        (distortion_params, resample, [
+            ('readout_time', 'ro_time'),
+            ('pe_direction', 'pe_dir'),
+        ]),
+    ])  # fmt:skip
+
+    if dynamic_fieldmap:
+        # A dynamic fieldmap is on the grid of the BOLD series, one volume per frame,
+        # and is passed to the resampler as is.
+        workflow.connect([(inputnode, resample, [('fmap', 'fieldmap')])])
+        resample.inputs.fieldmap_space = 'source'
+
+        if jacobian:
+            resample.inputs.fieldmap_gradient = 'estimate'
+        return workflow
+
     fmap2target = pe.Node(niu.Merge(2), name='fmap2target', run_without_submitting=True)
     inverses = pe.Node(
         niu.Function(function=_gen_inverses),
@@ -177,7 +204,6 @@ def init_bold_volumetric_resample_wf(
     fmap_recon = pe.Node(ReconstructFieldmap(), name='fmap_recon', mem_gb=1)
 
     workflow.connect([
-        (inputnode, distortion_params, [('bold_file', 'in_file')]),
         (inputnode, fmap2target, [('run2fmap_xfm', 'in1')]),
         (inputnode, fmap_recon, [
             ('fmap_coeff', 'in_coeffs'),
@@ -187,11 +213,6 @@ def init_bold_volumetric_resample_wf(
         (run2target, inverses, [('out', 'inlist')]),
         (fmap2target, fmap_recon, [('out', 'transforms')]),
         (inverses, fmap_recon, [('out', 'inverse')]),
-        # Inject fieldmap correction into resample node
-        (distortion_params, resample, [
-            ('readout_time', 'ro_time'),
-            ('pe_direction', 'pe_dir'),
-        ]),
         (fmap_recon, resample, [('out_file', 'fieldmap')]),
     ])  # fmt:skip
 

@@ -4,12 +4,17 @@ import nibabel as nb
 import nitransforms as nt
 import numpy as np
 import pytest
+from nibabel.eulerangles import euler2mat
 from nibabel.volumeutils import shape_zoom_affine
 from nipype.pipeline import engine as pe
+from niworkflows.interfaces.header import ValidateImage
+from traits.api import TraitError
 
 from fmriprep.interfaces.resampling import (
+    CheckFieldmapGrid,
     ReconstructFieldmap,
     ReconstructGradient,
+    ReduceSeries,
     ResampleSeries,
     ResampleTemplate,
     UpsampleToZooms,
@@ -371,3 +376,505 @@ def test_ResampleSeries_stored_flipped(tmp_path, pe_dir):
 
     assert not np.allclose(results[0], data, atol=1e-2)
     np.testing.assert_array_equal(results[1], results[0])
+
+
+def _smooth_field(rng, shape, amplitude=20.0):
+    """A smooth random field (Hz), so linear interpolation is accurate."""
+    grids = np.meshgrid(*(np.linspace(0, np.pi, n) for n in shape), indexing='ij')
+    phases = rng.uniform(0, np.pi, size=3)
+    return (
+        amplitude
+        * np.sin(grids[0] + phases[0])
+        * np.cos(grids[1] + phases[1])
+        * np.sin(grids[2] + phases[2])
+    ).astype('f4')
+
+
+@pytest.mark.parametrize('pe_dir', ['i', 'i-', 'j', 'j-'])
+def test_ResampleSeries_dynamic_fieldmap_las(tmp_path, pe_dir):
+    """A 4D fieldmap on the grid of a series stored LAS is used as stored.
+
+    Without head motion, the same field for every volume matches a 3D fieldmap.
+    """
+    rng = np.random.default_rng(3)
+    shape = (12, 14, 10)
+    las = nb.affines.from_matvec(np.diag([-2.0, 2.0, 2.0]), [2.0 * (shape[0] - 1), 0, 0])
+    field = _smooth_field(rng, shape)
+    nb.Nifti1Image(rng.random((*shape, 2), dtype='f4'), las).to_filename(tmp_path / 'bold.nii.gz')
+    nb.Nifti1Image(field, las).to_filename(tmp_path / 'fmap3d.nii.gz')
+    nb.Nifti1Image(np.stack([field] * 2, axis=-1), las).to_filename(tmp_path / 'fmap4d.nii.gz')
+
+    outputs = {}
+    for name in ('fmap3d', 'fmap4d'):
+        result = ResampleSeries(
+            in_file=str(tmp_path / 'bold.nii.gz'),
+            ref_file=str(tmp_path / 'bold.nii.gz'),
+            fieldmap=str(tmp_path / f'{name}.nii.gz'),
+            fieldmap_space='target' if name == 'fmap3d' else 'source',
+            pe_dir=pe_dir,
+            ro_time=0.05,
+            order=1,
+            mode='nearest',
+        ).run(cwd=tmp_path)
+        outputs[name] = np.asanyarray(nb.load(result.outputs.out_file).dataobj)
+
+    np.testing.assert_allclose(outputs['fmap4d'], outputs['fmap3d'], atol=1e-5)
+
+
+def test_ResampleSeries_dynamic_jacobian(tmp_path):
+    """With a 4D fieldmap, each volume is scaled by the Jacobian of its own field."""
+    affine = np.diag([2.0, 2.0, 2.0, 1.0])
+    shape = (12, 12, 12)
+    slopes = [2.0, -4.0]  # Hz per voxel along j
+    ramp = np.indices(shape, dtype='f4')[1]
+    nb.Nifti1Image(np.ones((*shape, 2), dtype='f4'), affine).to_filename(tmp_path / 'bold.nii.gz')
+    nb.Nifti1Image(np.stack([s * ramp for s in slopes], axis=-1), affine).to_filename(
+        tmp_path / 'fmap.nii.gz'
+    )
+
+    result = ResampleSeries(
+        in_file=str(tmp_path / 'bold.nii.gz'),
+        ref_file=str(tmp_path / 'bold.nii.gz'),
+        fieldmap=str(tmp_path / 'fmap.nii.gz'),
+        fieldmap_space='source',
+        fieldmap_gradient='estimate',
+        pe_dir='j',
+        ro_time=0.05,
+        order=1,
+        mode='nearest',
+    ).run(cwd=tmp_path)
+
+    modulated = np.asanyarray(nb.load(result.outputs.out_file).dataobj)
+    np.testing.assert_allclose(
+        modulated, np.broadcast_to([1 + 0.05 * s for s in slopes], modulated.shape), atol=1e-5
+    )
+
+
+def test_ResampleSeries_4d_fieldmap_needs_source(tmp_path):
+    """A 4D fieldmap is not a target-space field: fieldmap_space must say 'source'."""
+    shape = (12, 12, 12)
+    affine = np.diag([2.0, 2.0, 2.0, 1.0])
+    nb.Nifti1Image(np.ones((*shape, 2), dtype='f4'), affine).to_filename(tmp_path / 'bold.nii.gz')
+    nb.Nifti1Image(np.ones((*shape, 2), dtype='f4'), affine).to_filename(tmp_path / 'fmap.nii.gz')
+
+    with pytest.raises(ValueError, match='target-space fieldmap'):
+        ResampleSeries(
+            in_file=str(tmp_path / 'bold.nii.gz'),
+            ref_file=str(tmp_path / 'bold.nii.gz'),
+            fieldmap=str(tmp_path / 'fmap.nii.gz'),
+            pe_dir='j',
+            ro_time=0.05,
+        ).run(cwd=tmp_path)
+
+
+@pytest.mark.parametrize('pe_dir', ['i', 'i-', 'j', 'j-'])
+def test_ResampleSeries_dynamic_jacobian_stored_flipped(tmp_path, pe_dir):
+    """A series and its 4D fieldmap stored with i reversed resample like their RAS copies.
+
+    The gradient for the Jacobian is estimated from each field as stored.
+    """
+    rng = np.random.default_rng(5)
+    shape = (12, 14, 10)
+    ras = np.diag([2.0, 2.0, 2.0, 1.0])
+    las = ras @ nb.affines.from_matvec(np.diag([-1, 1, 1]), [shape[0] - 1, 0, 0])
+    data = rng.random((*shape, 2), dtype='f4')
+    fields = np.stack([_smooth_field(rng, shape), _smooth_field(rng, shape)], axis=-1)
+    nb.Nifti1Image(np.zeros(shape, dtype='f4'), ras).to_filename(tmp_path / 'ref.nii.gz')
+
+    outputs = []
+    for name, affine, flip, code in (
+        ('ras', ras, slice(None), pe_dir),
+        # The same physical phase encoding, stored along a flipped i axis
+        ('las', las, slice(None, None, -1), {'i': 'i-', 'i-': 'i'}.get(pe_dir, pe_dir)),
+    ):
+        nb.Nifti1Image(data[flip], affine).to_filename(tmp_path / f'bold_{name}.nii.gz')
+        nb.Nifti1Image(fields[flip], affine).to_filename(tmp_path / f'fmap_{name}.nii.gz')
+        result = ResampleSeries(
+            in_file=str(tmp_path / f'bold_{name}.nii.gz'),
+            ref_file=str(tmp_path / 'ref.nii.gz'),
+            fieldmap=str(tmp_path / f'fmap_{name}.nii.gz'),
+            fieldmap_space='source',
+            fieldmap_gradient='estimate',
+            pe_dir=code,
+            ro_time=0.05,
+            order=1,
+            mode='nearest',
+        ).run(cwd=tmp_path)
+        outputs.append(np.asanyarray(nb.load(result.outputs.out_file).dataobj))
+
+    np.testing.assert_allclose(outputs[1], outputs[0], atol=1e-5)
+
+
+def test_ResampleSeries_source_fieldmap_3d(tmp_path):
+    """A 3D source-space fieldmap corrects a 3D image as one volume of a series."""
+    rng = np.random.default_rng(7)
+    shape = (12, 14, 10)
+    affine = np.diag([2.0, 2.0, 2.0, 1.0])
+    data = rng.random((*shape, 2), dtype='f4')
+    fields = np.stack([_smooth_field(rng, shape), _smooth_field(rng, shape)], axis=-1)
+    nb.Nifti1Image(data, affine).to_filename(tmp_path / 'bold.nii.gz')
+    nb.Nifti1Image(fields, affine).to_filename(tmp_path / 'fmap.nii.gz')
+
+    kwargs = {
+        'fieldmap_gradient': 'estimate',
+        'pe_dir': 'j-',
+        'ro_time': 0.05,
+        'order': 1,
+        'mode': 'nearest',
+    }
+    series = ResampleSeries(
+        in_file=str(tmp_path / 'bold.nii.gz'),
+        ref_file=str(tmp_path / 'bold.nii.gz'),
+        fieldmap=str(tmp_path / 'fmap.nii.gz'),
+        fieldmap_space='source',
+        **kwargs,
+    ).run(cwd=tmp_path)
+    expected = np.asanyarray(nb.load(series.outputs.out_file).dataobj)
+
+    for vol in range(2):
+        nb.Nifti1Image(data[..., vol], affine).to_filename(tmp_path / f'bold_{vol}.nii.gz')
+        nb.Nifti1Image(fields[..., vol], affine).to_filename(tmp_path / f'fmap_{vol}.nii.gz')
+        result = ResampleSeries(
+            in_file=str(tmp_path / f'bold_{vol}.nii.gz'),
+            ref_file=str(tmp_path / f'bold_{vol}.nii.gz'),
+            fieldmap=str(tmp_path / f'fmap_{vol}.nii.gz'),
+            fieldmap_space='source',
+            **kwargs,
+        ).run(cwd=tmp_path)
+        volume = np.asanyarray(nb.load(result.outputs.out_file).dataobj)
+        np.testing.assert_allclose(volume, expected[..., vol], atol=1e-5)
+
+
+N_FRAMES = 8
+
+
+def _motion_series(tmp_path, data=None, affine=None, ref_affine=None, ref_shape=None):
+    """Write an 8-frame series, its head-motion transforms and a reference grid.
+
+    Head positions: frames 3 and 5 move 1 mm, frame 6 rotates 2 degrees.
+    Relative to frame 1, frames 1, 2, 4 and 7 stay within 0.5 mm.
+    """
+    if data is None:
+        data = np.arange(2 * 3 * 4 * N_FRAMES, dtype='int16').reshape((2, 3, 4, N_FRAMES))
+    if affine is None:
+        affine = np.diag([2.0, 2.0, 3.0, 1.0])
+    ref_affine = affine if ref_affine is None else ref_affine
+    ref_shape = data.shape[:3] if ref_shape is None else ref_shape
+    # Distinct header codes, to check that they are kept
+    series = nb.Nifti1Image(data, affine)
+    series.set_sform(affine, code=1)
+    series.set_qform(affine, code=1)
+    series.header.set_xyzt_units('mm', 'sec')
+    series.to_filename(tmp_path / 'series.nii.gz')
+    ref = nb.Nifti1Image(np.zeros(ref_shape, dtype='f4'), ref_affine)
+    ref.set_sform(ref_affine, code=4)
+    ref.set_qform(ref_affine, code=3)
+    ref.header.set_xyzt_units('mm')
+    ref.to_filename(tmp_path / 'ref.nii.gz')
+
+    matrices = np.tile(np.eye(4), (N_FRAMES, 1, 1))
+    matrices[:, 0, 3] = 0.1
+    matrices[3, 0, 3] = 1.1
+    matrices[5, 1, 3] = 1.0
+    angle = np.deg2rad(2.0)
+    matrices[6, :2, :2] = [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
+    nt.linear.LinearTransformsMapping(matrices).to_filename(tmp_path / 'hmc.txt', fmt='itk')
+    return data, affine, matrices
+
+
+def _codes(img):
+    """Header codes and spatial unit that identify the space an image is in."""
+    return (
+        img.get_sform(coded=True)[1],
+        img.get_qform(coded=True)[1],
+        img.header.get_xyzt_units()[0],
+    )
+
+
+def _reduce(tmp_path, **kwargs):
+    kwargs.setdefault('in_file', str(tmp_path / 'series.nii.gz'))
+    return ReduceSeries(**kwargs).run(cwd=str(tmp_path)).outputs
+
+
+@pytest.mark.parametrize(
+    ('kwargs', 'indices'),
+    [
+        pytest.param({'method': 'mean'}, [1, 2, 3, 4, 5, 6, 7], id='mean'),
+        pytest.param({'method': 'first'}, [1], id='first'),
+        pytest.param({'method': 'early'}, [1, 2, 4, 7], id='early'),
+        pytest.param({'method': 'early', 'n_vols': 3}, [1, 2], id='early_window'),
+        pytest.param({'method': 'early', 'max_rmsd': 1.2}, [1, 2, 3, 4, 5, 7], id='early_loose'),
+    ],
+)
+def test_ReduceSeries_selection(tmp_path, kwargs, indices):
+    """Frames after the dummy scans are selected and averaged; rotation counts as motion."""
+    data, affine, _ = _motion_series(tmp_path)
+    outputs = _reduce(tmp_path, skip_vols=1, transforms=str(tmp_path / 'hmc.txt'), **kwargs)
+
+    assert outputs.out_indices == indices
+    out = nb.load(outputs.out_file)
+    assert out.get_data_dtype() == np.float32
+    np.testing.assert_allclose(out.affine, affine)
+    assert out.shape == data.shape[:3]
+
+
+@pytest.mark.parametrize('method', ['mean', 'first'])
+def test_ReduceSeries_no_transforms(tmp_path, method):
+    """Without transforms, the selected frames are averaged as stored."""
+    data, affine, _ = _motion_series(tmp_path)
+    outputs = _reduce(tmp_path, skip_vols=1, method=method)
+
+    out = nb.load(outputs.out_file)
+    assert out.get_data_dtype() == np.float32
+    np.testing.assert_allclose(out.affine, affine)
+    assert _codes(out) == _codes(nb.load(tmp_path / 'series.nii.gz')) == (1, 1, 'mm')
+    np.testing.assert_allclose(
+        out.get_fdata(), data[..., outputs.out_indices].mean(axis=-1), atol=1e-5
+    )
+
+
+@pytest.mark.parametrize(
+    ('method', 'indices'),
+    [('first', [0]), ('mean', list(range(8))), ('early', [0, 1, 2, 4, 7])],
+)
+def test_ReduceSeries_fallback(tmp_path, method, indices):
+    """If skip_vols leaves no frames, selection starts at the first frame."""
+    _motion_series(tmp_path)
+    outputs = _reduce(
+        tmp_path, skip_vols=N_FRAMES, method=method, transforms=str(tmp_path / 'hmc.txt')
+    )
+    assert outputs.out_indices == indices
+
+
+@pytest.mark.parametrize(('trait', 'value'), [('skip_vols', -1), ('n_vols', 0)])
+def test_ReduceSeries_rejects_out_of_range(trait, value):
+    """Negative skip_vols and an empty window are rejected on assignment."""
+    with pytest.raises(TraitError):
+        ReduceSeries(**{trait: value})
+
+
+@pytest.mark.parametrize('method', ['mean', 'first', 'early'])
+def test_ReduceSeries_matches_resample_all(tmp_path, method):
+    """Resampling only the selected frames equals resampling all and selecting."""
+    rng = np.random.default_rng(3)
+    data = 1 + rng.random((6, 7, 8, N_FRAMES), dtype='float32')
+    _motion_series(tmp_path, data, np.diag([2.0, 2.0, 2.0, 1.0]))
+    transforms = str(tmp_path / 'hmc.txt')
+
+    outputs = _reduce(
+        tmp_path,
+        skip_vols=1,
+        method=method,
+        transforms=transforms,
+        ref_file=str(tmp_path / 'ref.nii.gz'),
+    )
+    resampled = pe.Node(
+        ResampleSeries(
+            in_file=str(tmp_path / 'series.nii.gz'),
+            ref_file=str(tmp_path / 'ref.nii.gz'),
+            transforms=[transforms],
+            order=1,
+            mode='nearest',
+        ),
+        name='resample',
+        base_dir=tmp_path,
+    ).run()
+    expected = np.asanyarray(nb.load(resampled.outputs.out_file).dataobj)
+
+    assert not np.allclose(expected[..., 1], data[..., 1], atol=1e-3)
+    out = nb.load(outputs.out_file)
+    assert _codes(out) == _codes(nb.load(resampled.outputs.out_file))
+    assert _codes(out)[:2] == (4, 3)
+    np.testing.assert_allclose(
+        out.get_fdata(),
+        expected[..., outputs.out_indices].mean(axis=-1),
+        atol=1e-5,
+    )
+
+
+def test_ReduceSeries_errors(tmp_path):
+    """The early method needs transforms, and they must match the frames."""
+    _, _, matrices = _motion_series(tmp_path)
+
+    with pytest.raises(ValueError, match='transforms'):
+        _reduce(tmp_path, method='early')
+
+    nt.linear.LinearTransformsMapping(matrices[:-1]).to_filename(tmp_path / 'short.txt', fmt='itk')
+    with pytest.raises(ValueError, match='head-motion transforms'):
+        _reduce(
+            tmp_path, transforms=str(tmp_path / 'short.txt'), ref_file=str(tmp_path / 'ref.nii.gz')
+        )
+
+
+def test_ReduceSeries_stored_flipped(tmp_path):
+    """A series and reference stored with i reversed reduce like their RAS copies."""
+    rng = np.random.default_rng(4)
+    shape = (8, 9, 10)
+    data = 1 + rng.random((*shape, N_FRAMES), dtype='float32')
+    ras = shape_zoom_affine(shape, [2.0, 2.0, 2.0], x_flip=False)
+    las = shape_zoom_affine(shape, [2.0, 2.0, 2.0], x_flip=True)
+
+    results = []
+    for name, affine, array in (('ras', ras, data), ('las', las, data[::-1])):
+        sub = tmp_path / name
+        sub.mkdir()
+        _motion_series(sub, array, affine)
+        outputs = _reduce(
+            sub,
+            skip_vols=1,
+            method='early',
+            transforms=str(sub / 'hmc.txt'),
+            ref_file=str(sub / 'ref.nii.gz'),
+        )
+        out = nb.as_closest_canonical(nb.load(outputs.out_file))
+        results.append((outputs.out_indices, out.get_fdata()))
+
+    assert results[0][0] == results[1][0] == [1, 2, 4, 7]
+    assert not np.allclose(results[0][1], data[..., [1, 2, 4, 7]].mean(-1), atol=1e-3)
+    np.testing.assert_allclose(results[1][1], results[0][1], atol=1e-5)
+
+
+def test_ReduceSeries_single_frame(tmp_path):
+    """A 3D image is one frame, resampled like ResampleSeries would."""
+    rng = np.random.default_rng(5)
+    affine = np.diag([2.0, 2.0, 2.0, 1.0])
+    nb.Nifti1Image(1 + rng.random((6, 7, 8), dtype='float32'), affine).to_filename(
+        tmp_path / 'volume.nii.gz'
+    )
+    nb.Nifti1Image(np.zeros((6, 7, 8), dtype='f4'), affine).to_filename(tmp_path / 'ref.nii.gz')
+    matrix = np.eye(4)
+    matrix[:3, 3] = (0.7, -0.4, 0.3)
+    nt.linear.Affine(matrix).to_filename(tmp_path / 'one.txt', fmt='itk')
+
+    outputs = _reduce(
+        tmp_path,
+        in_file=str(tmp_path / 'volume.nii.gz'),
+        transforms=str(tmp_path / 'one.txt'),
+        ref_file=str(tmp_path / 'ref.nii.gz'),
+        method='early',
+    )
+    resampled = pe.Node(
+        ResampleSeries(
+            in_file=str(tmp_path / 'volume.nii.gz'),
+            ref_file=str(tmp_path / 'ref.nii.gz'),
+            transforms=[str(tmp_path / 'one.txt')],
+            order=1,
+            mode='nearest',
+        ),
+        name='resample',
+        base_dir=tmp_path,
+    ).run()
+
+    assert outputs.out_indices == [0]
+    out = nb.load(outputs.out_file)
+    assert out.shape == (6, 7, 8)
+    np.testing.assert_allclose(
+        out.get_fdata(), nb.load(resampled.outputs.out_file).get_fdata(), atol=1e-5
+    )
+
+
+def test_ReduceSeries_early_center(tmp_path):
+    """The displacement of early frames is scored about the center of the reference grid."""
+    shape = (6, 7, 8)
+    affine = shape_zoom_affine(shape, [2.0, 2.0, 2.0])
+    ref_affine = affine.copy()
+    ref_affine[0, 3] += 300.0
+    data = np.random.default_rng(6).random((*shape, N_FRAMES), dtype='float32')
+    _motion_series(tmp_path, data, affine, ref_affine=ref_affine)
+
+    # A 0.2 degree rotation about the origin, which is the center of the in_file grid
+    matrices = np.tile(np.eye(4), (N_FRAMES, 1, 1))
+    angle = np.deg2rad(0.2)
+    matrices[1, :2, :2] = [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
+    nt.linear.LinearTransformsMapping(matrices).to_filename(tmp_path / 'hmc.txt', fmt='itk')
+
+    def expected_rmsd(center):
+        diff = matrices[1] - np.eye(4)
+        # Mean squared displacement over a ball of radius 80 mm about center
+        return np.sqrt(
+            np.sum((diff[:3, :3] @ center) ** 2) + np.sum(diff[:3, :3] ** 2) * 80.0**2 / 5
+        )
+
+    ref_center = np.array([300.0, 0.0, 0.0])
+    assert expected_rmsd(np.zeros(3)) < 0.5 < expected_rmsd(ref_center)
+
+    kwargs = {'method': 'early', 'n_vols': 2, 'transforms': str(tmp_path / 'hmc.txt')}
+    assert _reduce(tmp_path, **kwargs).out_indices == [0, 1]
+    assert _reduce(tmp_path, ref_file=str(tmp_path / 'ref.nii.gz'), **kwargs).out_indices == [0]
+
+
+def _grid_image(path, affine, shape=(6, 7, 8, 3)):
+    img = nb.Nifti1Image(np.random.default_rng(7).random(shape, dtype='float32'), affine)
+    img.to_filename(path)
+    return str(path)
+
+
+def test_CheckFieldmapGrid_invalid_sform(tmp_path, monkeypatch):
+    """A MEDIC fieldmap keeps an invalid sform that fMRIPrep replaces in the BOLD series."""
+    monkeypatch.chdir(tmp_path)
+    shape = (6, 7, 8, 3)
+    qform = np.eye(4)
+    qform[:3, :3] = euler2mat(0.15, 0.0, 0.1) @ np.diag([3.0, 3.0, 3.5])
+    # The sform does not match the voxel sizes, so ValidateImage replaces it with the qform
+    sform = qform @ np.diag([1.0, 1.2, 1.0, 1.0])
+    raw = nb.Nifti1Image(np.ones(shape, dtype='float32'), None)
+    raw.set_qform(qform, 1)
+    raw.set_sform(sform, 1)
+    raw.to_filename(tmp_path / 'sub-01_echo-1_part-mag_bold.nii.gz')
+    bold_file = ValidateImage(in_file=str(tmp_path / 'sub-01_echo-1_part-mag_bold.nii.gz'))
+    bold_file = bold_file.run().outputs.out_file
+    assert np.allclose(nb.load(bold_file).affine, qform)
+    # sdcflows writes the fieldmap with the raw affine as both sform and qform
+    fieldmap = _grid_image(tmp_path / 'sub-01_desc-preproc_fieldmap.nii.gz', raw.affine)
+
+    with pytest.raises(ValueError, match='not on the voxel grid') as excinfo:
+        CheckFieldmapGrid(fieldmap=fieldmap, bold_file=bold_file).run()
+    message = str(excinfo.value)
+    assert fieldmap in message
+    assert bold_file in message
+    assert 'sform of the BOLD series is invalid' in message
+    assert 'part-phase' in message
+
+
+@pytest.mark.parametrize('case', ['identical', 'rounding', 'reoriented'])
+def test_CheckFieldmapGrid_same_grid(tmp_path, case):
+    """A fieldmap on the voxel grid of the BOLD series is passed through as is."""
+    affine = shape_zoom_affine((6, 7, 8), [2.0, 2.0, 2.5])
+    bold_file = _grid_image(tmp_path / 'bold.nii.gz', affine)
+    fmap_img = nb.load(bold_file)
+    if case == 'rounding':
+        fmap_img = nb.Nifti1Image(fmap_img.dataobj, affine + 5e-5)
+    elif case == 'reoriented':
+        # The same grid, stored with the first two axes flipped and swapped
+        fmap_img = fmap_img.as_reoriented([[1, -1], [0, -1], [2, 1]])
+        assert not np.allclose(fmap_img.affine, affine)
+    fieldmap = str(tmp_path / 'fieldmap.nii.gz')
+    fmap_img.to_filename(fieldmap)
+
+    result = CheckFieldmapGrid(fieldmap=fieldmap, bold_file=bold_file).run()
+
+    assert result.outputs.out_file == fieldmap
+
+
+@pytest.mark.parametrize('case', ['shifted', 'shape'])
+def test_CheckFieldmapGrid_off_grid(tmp_path, case):
+    """A fieldmap off the voxel grid of the BOLD series is an error naming both files."""
+    affine = shape_zoom_affine((6, 7, 8), [2.0, 2.0, 2.5])
+    bold_file = _grid_image(tmp_path / 'bold.nii.gz', affine)
+    fieldmap = tmp_path / 'fieldmap.nii.gz'
+    if case == 'shifted':
+        shifted = affine.copy()
+        shifted[1, 3] += 1e-3
+        fieldmap = _grid_image(fieldmap, shifted)
+    else:
+        fieldmap = _grid_image(fieldmap, affine, shape=(6, 7, 9, 3))
+
+    with pytest.raises(ValueError, match='not on the voxel grid') as excinfo:
+        CheckFieldmapGrid(fieldmap=fieldmap, bold_file=bold_file).run()
+    message = str(excinfo.value)
+    assert fieldmap in message
+    assert bold_file in message
+    if case == 'shape':
+        assert 'another run or resolution' in message
+    else:
+        assert 'sform of the BOLD series is invalid' in message

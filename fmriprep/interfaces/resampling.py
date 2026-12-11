@@ -4,6 +4,7 @@ import nibabel as nb
 import nitransforms as nt
 import nitransforms.resampling
 import numpy as np
+from nibabel.arrayproxy import reshape_dataobj
 from nipost import load_transforms, reconstruct_fieldmap, resample_image
 from nipost.epi import get_trt
 from nipost.fieldmap import reconstruct_gradient
@@ -33,7 +34,19 @@ class ResampleSeriesInputSpec(TraitedSpec):
         usedefault=True,
         desc='Whether to invert each file in transforms',
     )
-    fieldmap = File(exists=True, desc='Fieldmap file resampled into reference space')
+    fieldmap = File(
+        exists=True,
+        desc='Fieldmap (Hz), in the space given by fieldmap_space',
+    )
+    fieldmap_space = traits.Enum(
+        'target',
+        'source',
+        usedefault=True,
+        desc="Space of fieldmap: 'target', a 3D field in the space of ref_file, applied to "
+        "every volume of in_file; or 'source', a field on the grid of in_file, in the "
+        'undistorted space of each volume before head-motion correction, with one volume per '
+        'volume of in_file (a 3D source-space field applies to a 3D in_file).',
+    )
     ro_time = traits.Float(desc='EPI readout time (s).')
     pe_dir = traits.Enum(
         'i',
@@ -44,9 +57,14 @@ class ResampleSeriesInputSpec(TraitedSpec):
         'k-',
         desc='the phase-encoding direction corresponding to in_data',
     )
-    fieldmap_gradient = File(
-        exists=True,
-        desc='Fieldmap gradient (Hz/mm) in reference space, from ReconstructGradient. '
+    fieldmap_gradient = traits.Either(
+        File(exists=True),
+        'estimate',
+        requires=['fieldmap'],
+        desc='Fieldmap gradient (Hz/mm) in the space of fieldmap. '
+        'For a target-space fieldmap, this should be sampled into the reference space; '
+        'for a source-space fieldmap (3D or 4D), use the string "estimate" to estimate '
+        'the gradient using central differences. '
         'If provided, intensities are modulated by the Jacobian of the distortion.',
     )
     num_threads = traits.Int(1, usedefault=True, desc='Number of threads to use for resampling')
@@ -86,10 +104,21 @@ class ResampleSeries(SimpleInterface):
 
         source = nb.load(self.inputs.in_file)
         target = nb.load(self.inputs.ref_file)
-        fieldmap = nb.load(self.inputs.fieldmap) if self.inputs.fieldmap else None
-        fieldmap_gradient = (
-            nb.load(self.inputs.fieldmap_gradient) if self.inputs.fieldmap_gradient else None
-        )
+        if self.inputs.fieldmap:
+            fieldmap = nb.load(self.inputs.fieldmap)
+            match self.inputs.fieldmap_gradient:
+                case 'estimate':
+                    fieldmap_gradient = 'estimate'
+                case str():
+                    fieldmap_gradient = nb.load(self.inputs.fieldmap_gradient)
+                case _:
+                    fieldmap_gradient = None
+
+            fieldmap_space = self.inputs.fieldmap_space
+            if fieldmap_space == 'source' and fieldmap.ndim == 3:
+                fieldmap = fieldmap.slicer[..., np.newaxis]
+        else:
+            fieldmap, fieldmap_gradient, fieldmap_space = None, None, 'target'
 
         nvols = source.shape[3] if source.ndim > 3 else 1
 
@@ -112,6 +141,7 @@ class ResampleSeries(SimpleInterface):
             fieldmap=fieldmap,
             pe_info=pe_info,
             fieldmap_gradient=fieldmap_gradient,
+            fieldmap_space=fieldmap_space,
             nthreads=self.inputs.num_threads,
             output_dtype=self.inputs.output_data_type,
             order=self.inputs.order,
@@ -122,6 +152,208 @@ class ResampleSeries(SimpleInterface):
         resampled.to_filename(out_path)
 
         self._results['out_file'] = out_path
+        return runtime
+
+
+class ReduceSeriesInputSpec(TraitedSpec):
+    in_file = File(exists=True, mandatory=True, desc='3D or 4D image, frames on the BOLD grid')
+    ref_file = File(
+        exists=True,
+        requires=['transforms'],
+        desc='Grid to move the selected frames onto, with their head-motion transforms',
+    )
+    transforms = File(
+        exists=True,
+        desc='Head-motion transforms, one per frame of in_file (in_file to ref_file)',
+    )
+    method = traits.Enum(
+        'mean',
+        'first',
+        'early',
+        usedefault=True,
+        desc="Frames to average: 'mean' of all after skip_vols; 'first' after skip_vols; "
+        "'early' frames of a window of n_vols that stay within max_rmsd of the window's "
+        'first frame (requires transforms).',
+    )
+    skip_vols = traits.Range(
+        low=0,
+        value=0,
+        usedefault=True,
+        desc='Leading frames to skip; ignored if it would leave no frames',
+    )
+    n_vols = traits.Range(
+        low=1, value=30, usedefault=True, desc="Length of the window for 'early'"
+    )
+    max_rmsd = traits.Float(
+        0.5,
+        usedefault=True,
+        desc="Largest RMS displacement (mm) from the window's first frame kept by 'early'",
+    )
+    num_threads = traits.Int(1, usedefault=True, desc='Number of threads to use for resampling')
+
+
+class ReduceSeriesOutputSpec(TraitedSpec):
+    out_file = File(desc='3D (float32) average of the selected frames')
+    out_indices = traits.List(traits.Int, desc="Frames averaged, in in_file's numbering")
+
+
+class ReduceSeries(SimpleInterface):
+    """Average selected frames of a series, optionally in a reference space.
+
+    With ``ref_file`` (and ``transforms``), only the selected frames are moved onto it
+    with their head-motion transforms, as :class:`ResampleSeries` would
+    (``order=1``, ``mode='nearest'``, no fieldmap), before averaging.
+    Otherwise they are averaged as stored; ``transforms`` then only score the
+    ``'early'`` frames.
+    A 3D ``in_file`` is a single frame, with index 0.
+    """
+
+    input_spec = ReduceSeriesInputSpec
+    output_spec = ReduceSeriesOutputSpec
+
+    def _run_interface(self, runtime):
+        method = self.inputs.method
+        in_file = self.inputs.in_file
+        img = nb.load(in_file)
+        n_frames = img.shape[3] if img.ndim > 3 else 1
+
+        target = nb.load(self.inputs.ref_file) if self.inputs.ref_file else None
+        matrices = None
+        if self.inputs.transforms:
+            matrices = load_transforms([self.inputs.transforms], [False]).matrix
+            if matrices.ndim == 2:
+                matrices = matrices[np.newaxis]
+            if matrices.shape[0] != n_frames:
+                raise ValueError(
+                    f'{matrices.shape[0]} head-motion transforms for {n_frames} volumes '
+                    f'in {in_file}'
+                )
+        elif method == 'early':
+            raise ValueError("method='early' requires head-motion transforms")
+
+        start = self.inputs.skip_vols
+        start = start if start < n_frames else 0
+        match method:
+            case 'first':
+                indices = [start]
+            case 'mean':
+                indices = list(range(start, n_frames))
+            case 'early':
+                stop = min(start + self.inputs.n_vols, n_frames)
+                # Displacement of each frame of the window from its first, in RAS+ mm,
+                # over a sphere of 80 mm radius at the center of the reference grid, or of
+                # in_file's if there is none (as FSL's rmsdiff)
+                grid = img if target is None else target
+                diff = matrices[start:stop] @ np.linalg.inv(matrices[start]) - np.eye(4)
+                center = grid.affine @ np.append(0.5 * (np.array(grid.shape[:3]) - 1), 1)
+                rot = diff[:, :3, :3]
+                trans = diff[:, :3, 3] + rot @ center[:3]
+                radius = 80.0
+                rmsd = np.sqrt(
+                    np.sum(trans**2, axis=1)
+                    + np.trace(rot.transpose(0, 2, 1) @ rot, axis1=1, axis2=2) * radius**2 / 5
+                )
+                indices = [start + int(i) for i in np.flatnonzero(rmsd <= self.inputs.max_rmsd)]
+                LOGGER.info(
+                    f'Averaged {len(indices)} of {stop - start} frames from volume {start} '
+                    f'(RMS displacement from volume {start} at most {self.inputs.max_rmsd} mm)'
+                )
+
+        # Ensure 4D without loading data
+        data = reshape_dataobj(img.dataobj, (*img.shape, 1)[:4])
+        # Slice to load first N volumes, then select by indices.
+        data = data[..., : indices[-1] + 1][..., indices]
+
+        template = img
+        if target is not None:
+            resampled = resample_image(
+                source=nb.Nifti1Image(data, img.affine),
+                target=target,
+                transforms=nt.linear.LinearTransformsMapping(matrices[indices]),
+                fieldmap=None,
+                pe_info=None,
+                nthreads=self.inputs.num_threads,
+                output_dtype='float32',
+                order=1,
+                mode='nearest',
+                cval=0.0,
+                prefilter=True,
+            )
+            data = np.asanyarray(resampled.dataobj, dtype='float32')
+            template = target
+
+        out_img = template.__class__(
+            data.mean(axis=-1), template.affine, template.header, dtype='float32'
+        )
+        out_file = fname_presuffix(in_file, suffix='_reduced', newpath=runtime.cwd)
+        out_img.to_filename(out_file)
+
+        self._results['out_file'] = out_file
+        self._results['out_indices'] = indices
+        return runtime
+
+
+class CheckFieldmapGridInputSpec(TraitedSpec):
+    fieldmap = File(exists=True, mandatory=True, desc='Fieldmap on the voxel grid of bold_file')
+    bold_file = File(exists=True, mandatory=True, desc='BOLD series the fieldmap corrects')
+
+
+class CheckFieldmapGridOutputSpec(TraitedSpec):
+    out_file = File(desc='The fieldmap, unchanged')
+
+
+class CheckFieldmapGrid(SimpleInterface):
+    """Check that a source-space fieldmap is on the voxel grid of its BOLD series.
+
+    The check is the one :func:`nipost.resample_image` applies to a fieldmap with
+    ``fieldmap_space='source'``: after reorienting the fieldmap to the orientation of
+    ``bold_file``, its spatial shape must match and its affine must agree within 1e-4.
+    Consumers that use the fieldmap without that check (such as :class:`ReduceSeries`)
+    would otherwise give wrong results without an error.
+
+    Raises
+    ------
+    ValueError
+        If the fieldmap is not on the voxel grid of ``bold_file``.
+    """
+
+    input_spec = CheckFieldmapGridInputSpec
+    output_spec = CheckFieldmapGridOutputSpec
+
+    def _run_interface(self, runtime):
+        fieldmap, bold_file = self.inputs.fieldmap, self.inputs.bold_file
+        fmap, bold = nb.load(fieldmap), nb.load(bold_file)
+        # The reorientation nipost applies, from the header alone
+        ornt = nb.orientations.ornt_transform(
+            nb.io_orientation(fmap.affine), nb.io_orientation(bold.affine)
+        )
+        affine = fmap.affine @ nb.orientations.inv_ornt_aff(ornt, fmap.shape[:3])
+        shape = tuple(np.array(fmap.shape[:3])[np.argsort(ornt[:, 0])])
+
+        if shape != bold.shape[:3] or not np.allclose(affine, bold.affine, atol=1e-4):
+            message = (
+                f'The MEDIC fieldmap <{fieldmap}> is not on the voxel grid of the BOLD series '
+                f'<{bold_file}> it corrects (shape {shape} vs. {bold.shape[:3]}; largest '
+                f'affine difference {np.abs(affine - bold.affine).max():.3g}). '
+            )
+            if shape != bold.shape[:3]:
+                message += (
+                    'This usually happens when a precomputed MEDIC fieldmap comes from another '
+                    'run or resolution. Delete the precomputed fieldmap for this run, or '
+                    'replace it with one estimated from this run, and run fMRIPrep again.'
+                )
+            else:
+                message += (
+                    'This usually happens when the sform of the BOLD series is invalid: '
+                    'fMRIPrep replaces it when reading the BOLD series, but the fieldmap was '
+                    'estimated from the original headers. Repair the headers of the part-mag '
+                    'and part-phase NIfTI files of this run so that their sform and qform are '
+                    'valid and agree, delete any precomputed MEDIC fieldmap for this run, and '
+                    'run fMRIPrep again.'
+                )
+            raise ValueError(message)
+
+        self._results['out_file'] = fieldmap
         return runtime
 
 
