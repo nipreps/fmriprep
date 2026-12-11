@@ -507,6 +507,7 @@ configured with cubic B-spline interpolation.
         #  * Resampling parcellations
         bold_std_wf = init_bold_volumetric_resample_wf(
             metadata=all_metadata[0],
+            fallback_total_readout_time=config.workflow.fallback_total_readout_time,
             fieldmap_id=fieldmap_id if not multiecho else None,
             dynamic_fieldmap=dynamic_fieldmap,
             omp_nthreads=omp_nthreads,
@@ -643,6 +644,7 @@ Non-gridded (surface) resamplings were performed using `mri_vol2surf`
 
         bold_MNI6_wf = init_bold_volumetric_resample_wf(
             metadata=all_metadata[0],
+            fallback_total_readout_time=config.workflow.fallback_total_readout_time,
             fieldmap_id=fieldmap_id if not multiecho else None,
             dynamic_fieldmap=dynamic_fieldmap,
             omp_nthreads=omp_nthreads,
