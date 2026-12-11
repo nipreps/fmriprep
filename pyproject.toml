@@ -40,7 +40,7 @@ dependencies = [
     "scipy >= 1.15",
     "sdcflows >= 2.18.0",
     "smriprep >= 0.21.0",
-    "tedana >= 26.0.0",
+    "tedana >= 26.1.0",
     "templateflow >= 25.0",
     "transforms3d >= 0.4.2",
     "toml >= 0.10",
@@ -188,6 +188,11 @@ scikit-learn = ">=1.6"
 [tool.pixi.feature.container.dependencies]
 git = "*"
 nodejs = ">=20"
+
+[tool.pixi.feature.container.pypi-options.dependency-overrides]
+# botocore (via datalad) caps python-dateutil < 3 without a known incompatibility
+# (https://github.com/boto/botocore/pull/3715)
+python-dateutil = ">=2.1"
 
 [tool.pixi.feature.container.pypi-dependencies]
 git-annex = ">=10.20250721"
