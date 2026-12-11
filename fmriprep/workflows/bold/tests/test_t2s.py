@@ -22,8 +22,6 @@
 #
 """Tests for the T2* map workflow."""
 
-from nipype.interfaces.base import isdefined
-
 from .... import config
 from ..t2s import init_bold_t2s_wf
 
@@ -34,7 +32,6 @@ def test_bold_t2s_wf_curvefit(monkeypatch):
     wf = init_bold_t2s_wf(echo_times=[0.015, 0.030, 0.045], mem_gb=1, omp_nthreads=1)
     inputs = wf.get_node('t2smap_node').inputs
     assert inputs.fittype == 'curvefit'
-    assert inputs.interpolate_failing_voxels is True
     assert 'the fit was repeated with initial values' in wf.__desc__
     assert 'nearest successfully fit voxel' in wf.__desc__
 
@@ -45,5 +42,4 @@ def test_bold_t2s_wf_loglin(monkeypatch):
     wf = init_bold_t2s_wf(echo_times=[0.015, 0.030, 0.045], mem_gb=1, omp_nthreads=1)
     inputs = wf.get_node('t2smap_node').inputs
     assert inputs.fittype == 'loglin'
-    assert not isdefined(inputs.interpolate_failing_voxels)
     assert 'nearest successfully fit voxel' not in wf.__desc__

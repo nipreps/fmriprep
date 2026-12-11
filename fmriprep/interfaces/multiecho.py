@@ -127,6 +127,12 @@ sub-01_run-01_echo-3_bold.nii.gz -e 0.013 0.027 0.043 --fittype curvefit'
     't2smap -d ... -e 0.013 0.027 0.043 --fittype curvefit --exclude 0:3 \
 --interpolate-failing-voxels'
 
+    ``interpolate_failing_voxels`` has no impact on loglin,
+    so it is not passed to t2smap in that case.
+
+    >>> t2smap.inputs.fittype = 'loglin'
+    >>> t2smap.cmdline  # doctest: +ELLIPSIS
+    't2smap -d ... -e 0.013 0.027 0.043 --fittype loglin --exclude 0:3'
     """
 
     _cmd = 't2smap'
@@ -136,6 +142,9 @@ sub-01_run-01_echo-3_bold.nii.gz -e 0.013 0.027 0.043 --fittype curvefit'
     def _format_arg(self, name, trait_spec, value):
         if name == 'n_exclude' and value == 0:
             # t2smap rejects the empty range "0:0"; with no dummy scans, exclude nothing
+            return None
+        if name == 'interpolate_failing_voxels' and self.inputs.fittype != 'curvefit':
+            # --interpolate-failing-voxels has no impact on loglin, but tedana warns
             return None
         return super()._format_arg(name, trait_spec, value)
 
