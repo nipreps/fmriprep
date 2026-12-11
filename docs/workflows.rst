@@ -495,7 +495,7 @@ For more detailed documentation on
 routines, check on the `SDCFlows component <https://www.nipreps.org/sdcflows>`__.
 
 Theory, methods and references are found within the
-`SDCFlows documentation <https://www.nipreps.org/sdcflows/master/api/sdcflows.workflows.fit.fieldmap.html>`__.
+`SDCFlows documentation <https://www.nipreps.org/sdcflows/main/api/sdcflows.workflows.fit.fieldmap.html>`__.
 
 Pre-processed BOLD in native space
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
