@@ -85,6 +85,15 @@ Jacobian intensity correction issues primarily impact correlational analyses;
 linear modeling or confound regression including motion parameters should see negligible
 differences.
 
+.. important::
+
+   In prior versions of fMRIPrep, if the phase-encoding direction and total readout time
+   could not be determined, a BOLD series would be silently resampled without
+   susceptibility distortion correction, even if the processing log claimed it was
+   corrected.
+   In 26.0+, if the metadata indicates that the BOLD series should be corrected,
+   insufficient metadata will generate an error rather than silently falling back.
+
 Merged pull requests
 --------------------
 
