@@ -311,6 +311,7 @@ def _build_parser(**kwargs):
     )
     g_perfm.add_argument(
         '--omp-nthreads',
+        '--omp-numthreads',
         action='store',
         type=PositiveInt,
         help='Maximum number of threads per-process',

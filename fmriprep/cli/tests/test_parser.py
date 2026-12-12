@@ -70,6 +70,23 @@ def test_parser_valid(tmp_path, args):
     assert opts.bids_dir == datapath
 
 
+@pytest.mark.parametrize('flag', ['--omp-nthreads', '--omp-numthreads'])
+def test_omp_thread_flag(tmp_path, monkeypatch, capsys, flag):
+    """Both thread flags must populate the same positive integer setting (#2766)."""
+    monkeypatch.setattr(_version, 'check_latest', lambda: None)
+    monkeypatch.setattr(_version, 'is_flagged', lambda: (False, None))
+    parser = _build_parser()
+    positional = [str(tmp_path), str(tmp_path / 'out'), 'participant']
+
+    assert parser.parse_args([flag, '2', *positional]).omp_nthreads == 2
+
+    with pytest.raises(SystemExit) as error:
+        parser.parse_args([flag, '0', *positional])
+
+    assert error.value.code == 2
+    assert "Argument can't be less than one." in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ('argval', 'gb'),
     [
