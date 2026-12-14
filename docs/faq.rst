@@ -176,10 +176,10 @@ then please update as soon as possible.
 
 I'm running *fMRIPrep* via Singularity containers - how can I troubleshoot problems?
 ------------------------------------------------------------------------------------
-We have extended `this documentation <singularity.html>`__ to cover some of the most
-frequent issues other Singularity users have been faced with.
+The `Singularity/Apptainer guide <https://www.nipreps.org/apps/singularity/>`__
+covers some of the most frequent issues users have faced with these containers.
 Generally, users have found it hard to `get TemplateFlow and Singularity to work
-together <singularity.html#singularity-tf>`__.
+together <https://www.nipreps.org/apps/singularity/#templateflow-and-singularity>`__.
 
 What is *TemplateFlow* for?
 ---------------------------
