@@ -66,7 +66,7 @@ RUN --mount=type=cache,target=/root/.cache/rattler pixi install -e fmriprep -e d
 #
 FROM ghcr.io/astral-sh/uv:python3.14-alpine AS templates
 ENV TEMPLATEFLOW_HOME="/templateflow"
-RUN uv pip install --system templateflow
+RUN uv pip install --system "templateflow >= 26.0.0"
 COPY scripts/fetch_templates.py fetch_templates.py
 RUN python fetch_templates.py
 
