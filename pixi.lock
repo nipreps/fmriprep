@@ -284,7 +284,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/52/77/6d4f0f83de7176cd6fe502834081224617a8ad86023cd42add06d00f4df5/prov-3.2.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/53/a1/1681dfa1c904d4e3e72e51b55a0ff012d50b766843ef832d584abe2113c6/nvidia_ml_py-13.615.71-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/54/6f/84908cad2d6aa5144abcf7b42709fe4fdb459bc640ec7ac5786e7693dabc/prompt_toolkit-3.0.53-py3-none-any.whl
-      - pypi: https://files.pythonhosted.org/packages/55/07/f6c5633bcd69e39116efc283de40b4fe5b6b9f11b10175fc084c46c83244/templateflow-26.0.0rc3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/56/9c/621ad8f88590a92a086b1168dce09369d9c5e079e2e635e6646d248af55b/pydantic_core-2.50.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/58/d7/d384e7a639dd1d018767ba0fe39601b61cded066bb7af38db31ec998252d/authlib-1.9.5-py2.py3-none-any.whl
@@ -311,6 +310,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/83/11/00d3c3dfc25ad54e731d91449895a79e4bf2384dc3ac01809010ba88f6d5/seaborn-0.13.2-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/83/27/f997c9da0e179986fadd6c8474d16743f1b3697c129c2fcd1e739cd038c2/etelemetry-0.3.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/87/17/4f0c142525f655729e5710b2763d8306a64b78efaa4488eab5750f45d18d/robustica-0.1.4.tar.gz
+      - pypi: https://files.pythonhosted.org/packages/8f/a8/40c618c549541ed7982bce52f1bae2f6232d4e36f7792df2d3b9541401e8/templateflow-26.0.0rc4-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/8f/db/d7282caf7ab03af44d5d6fdbaa019b35c7d7f1c90588b839c07cba640d6a/markupsafe-3.0.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/90/ab/006485ba8382c64eed3720282f19f3b0472f1ebcaec91e761cdc6ac28083/warpkit-1.6.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl
@@ -634,7 +634,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/52/77/6d4f0f83de7176cd6fe502834081224617a8ad86023cd42add06d00f4df5/prov-3.2.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/53/a1/1681dfa1c904d4e3e72e51b55a0ff012d50b766843ef832d584abe2113c6/nvidia_ml_py-13.615.71-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/54/6f/84908cad2d6aa5144abcf7b42709fe4fdb459bc640ec7ac5786e7693dabc/prompt_toolkit-3.0.53-py3-none-any.whl
-      - pypi: https://files.pythonhosted.org/packages/55/07/f6c5633bcd69e39116efc283de40b4fe5b6b9f11b10175fc084c46c83244/templateflow-26.0.0rc3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/56/43/4ca9e49d27a1fcf6bece6f6aec0ea46bb9112489b93d4b688fb415457bdb/iniconfig-2.3.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/56/9c/621ad8f88590a92a086b1168dce09369d9c5e079e2e635e6646d248af55b/pydantic_core-2.50.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl
@@ -663,6 +662,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/83/11/00d3c3dfc25ad54e731d91449895a79e4bf2384dc3ac01809010ba88f6d5/seaborn-0.13.2-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/83/27/f997c9da0e179986fadd6c8474d16743f1b3697c129c2fcd1e739cd038c2/etelemetry-0.3.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/87/17/4f0c142525f655729e5710b2763d8306a64b78efaa4488eab5750f45d18d/robustica-0.1.4.tar.gz
+      - pypi: https://files.pythonhosted.org/packages/8f/a8/40c618c549541ed7982bce52f1bae2f6232d4e36f7792df2d3b9541401e8/templateflow-26.0.0rc4-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/8f/db/d7282caf7ab03af44d5d6fdbaa019b35c7d7f1c90588b839c07cba640d6a/markupsafe-3.0.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/90/ab/006485ba8382c64eed3720282f19f3b0472f1ebcaec91e761cdc6ac28083/warpkit-1.6.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl
@@ -1000,7 +1000,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/53/a1/1681dfa1c904d4e3e72e51b55a0ff012d50b766843ef832d584abe2113c6/nvidia_ml_py-13.615.71-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/53/ee/e97f37023938022e38d3abb28058191025c7a2cb240210e7e016f21fee72/datalad_osf-0.3.0-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/54/6f/84908cad2d6aa5144abcf7b42709fe4fdb459bc640ec7ac5786e7693dabc/prompt_toolkit-3.0.53-py3-none-any.whl
-      - pypi: https://files.pythonhosted.org/packages/55/07/f6c5633bcd69e39116efc283de40b4fe5b6b9f11b10175fc084c46c83244/templateflow-26.0.0rc3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/55/aa/9c96a88d79453eaea91f301c318dc3c5e95b195087759fd94fedf1104386/python_gitlab-8.6.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/55/b1/736d4b4b308694b0071844a533522ac06669ad61751687b94edfbf863f17/sentry_sdk-2.74.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/56/9c/621ad8f88590a92a086b1168dce09369d9c5e079e2e635e6646d248af55b/pydantic_core-2.50.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
@@ -1039,6 +1038,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/83/27/f997c9da0e179986fadd6c8474d16743f1b3697c129c2fcd1e739cd038c2/etelemetry-0.3.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/87/17/4f0c142525f655729e5710b2763d8306a64b78efaa4488eab5750f45d18d/robustica-0.1.4.tar.gz
       - pypi: https://files.pythonhosted.org/packages/8e/e9/6e6ffdb3c767becfe4deaddb7f5a42e0638de3076ff22fd3d57fb89aaca8/datalad_next-1.6.0-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/8f/a8/40c618c549541ed7982bce52f1bae2f6232d4e36f7792df2d3b9541401e8/templateflow-26.0.0rc4-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/8f/db/d7282caf7ab03af44d5d6fdbaa019b35c7d7f1c90588b839c07cba640d6a/markupsafe-3.0.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/90/a0/eed0f352481cfa22bdbf3e0cf4cab609d878592e140a864e03b5e51a0289/git_annex-10.20250721-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/90/ab/006485ba8382c64eed3720282f19f3b0472f1ebcaec91e761cdc6ac28083/warpkit-1.6.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
@@ -1376,7 +1376,6 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/52/77/6d4f0f83de7176cd6fe502834081224617a8ad86023cd42add06d00f4df5/prov-3.2.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/53/a1/1681dfa1c904d4e3e72e51b55a0ff012d50b766843ef832d584abe2113c6/nvidia_ml_py-13.615.71-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/54/6f/84908cad2d6aa5144abcf7b42709fe4fdb459bc640ec7ac5786e7693dabc/prompt_toolkit-3.0.53-py3-none-any.whl
-      - pypi: https://files.pythonhosted.org/packages/55/07/f6c5633bcd69e39116efc283de40b4fe5b6b9f11b10175fc084c46c83244/templateflow-26.0.0rc3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/56/43/4ca9e49d27a1fcf6bece6f6aec0ea46bb9112489b93d4b688fb415457bdb/iniconfig-2.3.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/58/4d/8245e6f76a93c98aab285a43ea71ff1b171bcd90c9d238bf81f7021fb233/psutil-6.1.0-cp36-abi3-manylinux_2_12_x86_64.manylinux2010_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl
@@ -1404,6 +1403,7 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/83/27/f997c9da0e179986fadd6c8474d16743f1b3697c129c2fcd1e739cd038c2/etelemetry-0.3.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/87/17/4f0c142525f655729e5710b2763d8306a64b78efaa4488eab5750f45d18d/robustica-0.1.4.tar.gz
       - pypi: https://files.pythonhosted.org/packages/8a/a4/c8fbd097440fdb4fb1ef86bbd5789cfc7b2545bf626ac54cbd0e93399e19/nitransforms-25.0.1-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/8f/a8/40c618c549541ed7982bce52f1bae2f6232d4e36f7792df2d3b9541401e8/templateflow-26.0.0rc4-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/95/81/314320aeffd88dadeac553ff9eb10f54507ab41deccd0c69f6221d254a0a/puremagic-2.2.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/9d/6a/43827cf9d1e70c0c3d916b8d139f2ff07501a8adadd8585e432af0bb7db4/migas-0.4.0-py3-none-any.whl
@@ -5909,7 +5909,7 @@ packages:
   license: MIT
   license_family: MIT
   purls:
-  - pkg:pypi/pytz?source=compressed-mapping
+  - pkg:pypi/pytz?source=hash-mapping
   run_exports: {}
   size: 201878
   timestamp: 1793296577148
@@ -6587,7 +6587,7 @@ packages:
   - sdcflows>=2.18.0
   - smriprep>=0.21.0
   - tedana>=26.1.0
-  - templateflow>=26.0.0rc3
+  - templateflow>=26.0.0rc4
   - toml>=0.10
   - transforms3d>=0.4.2
   - coverage[toml]>=7.6.2 ; extra == 'all'
@@ -7383,64 +7383,6 @@ packages:
   requires_dist:
   - wcwidth>=0.1.4
   requires_python: '>=3.10'
-- pypi: https://files.pythonhosted.org/packages/55/07/f6c5633bcd69e39116efc283de40b4fe5b6b9f11b10175fc084c46c83244/templateflow-26.0.0rc3-py3-none-any.whl
-  name: templateflow
-  version: 26.0.0rc3
-  sha256: 8de2f6a840a58c11d87dd7ff016cc29b39af08d1ac22337356338cea69709562
-  requires_dist:
-  - acres>=0.5.0
-  - platformdirs>=4.0
-  - pybids>=0.15.2
-  - requests
-  - tqdm
-  - coverage>=7.10.6 ; extra == 'all'
-  - datalad>=1.0.0 ; extra == 'all'
-  - ipython ; extra == 'all'
-  - nbsphinx ; extra == 'all'
-  - packaging ; extra == 'all'
-  - pydot>=1.2.3 ; extra == 'all'
-  - pydotplus ; extra == 'all'
-  - pytest ; extra == 'all'
-  - pytest-cov ; extra == 'all'
-  - pytest-env ; extra == 'all'
-  - pytest-xdist ; extra == 'all'
-  - sphinx ; extra == 'all'
-  - sphinx-click ; extra == 'all'
-  - sphinx-multiversion ; extra == 'all'
-  - sphinx-rtd-theme>=0.4.3 ; extra == 'all'
-  - sphinxcontrib-apidoc ; extra == 'all'
-  - datalad>=1.0.0 ; extra == 'datalad'
-  - ipython ; extra == 'doc'
-  - nbsphinx ; extra == 'doc'
-  - packaging ; extra == 'doc'
-  - pydot>=1.2.3 ; extra == 'doc'
-  - pydotplus ; extra == 'doc'
-  - sphinx ; extra == 'doc'
-  - sphinx-click ; extra == 'doc'
-  - sphinx-multiversion ; extra == 'doc'
-  - sphinx-rtd-theme>=0.4.3 ; extra == 'doc'
-  - sphinxcontrib-apidoc ; extra == 'doc'
-  - ipython ; extra == 'docs'
-  - nbsphinx ; extra == 'docs'
-  - packaging ; extra == 'docs'
-  - pydot>=1.2.3 ; extra == 'docs'
-  - pydotplus ; extra == 'docs'
-  - sphinx ; extra == 'docs'
-  - sphinx-click ; extra == 'docs'
-  - sphinx-multiversion ; extra == 'docs'
-  - sphinx-rtd-theme>=0.4.3 ; extra == 'docs'
-  - sphinxcontrib-apidoc ; extra == 'docs'
-  - coverage>=7.10.6 ; extra == 'test'
-  - pytest ; extra == 'test'
-  - pytest-cov ; extra == 'test'
-  - pytest-env ; extra == 'test'
-  - pytest-xdist ; extra == 'test'
-  - coverage>=7.10.6 ; extra == 'tests'
-  - pytest ; extra == 'tests'
-  - pytest-cov ; extra == 'tests'
-  - pytest-env ; extra == 'tests'
-  - pytest-xdist ; extra == 'tests'
-  requires_python: '>=3.13'
 - pypi: https://files.pythonhosted.org/packages/55/aa/9c96a88d79453eaea91f301c318dc3c5e95b195087759fd94fedf1104386/python_gitlab-8.6.0-py3-none-any.whl
   name: python-gitlab
   version: 8.6.0
@@ -8235,6 +8177,64 @@ packages:
   - requests ; extra == 'httpsupport'
   - requests-toolbelt ; extra == 'httpsupport'
   requires_python: '>=3.10'
+- pypi: https://files.pythonhosted.org/packages/8f/a8/40c618c549541ed7982bce52f1bae2f6232d4e36f7792df2d3b9541401e8/templateflow-26.0.0rc4-py3-none-any.whl
+  name: templateflow
+  version: 26.0.0rc4
+  sha256: bba619885cf7f2c2206618d1c0e38733ab42c303b852b3ce97a7dbc86ce37adf
+  requires_dist:
+  - acres>=0.5.0
+  - platformdirs>=4.0
+  - pybids>=0.15.2
+  - requests
+  - tqdm
+  - coverage>=7.10.6 ; extra == 'all'
+  - datalad>=1.0.0 ; extra == 'all'
+  - ipython ; extra == 'all'
+  - nbsphinx ; extra == 'all'
+  - packaging ; extra == 'all'
+  - pydot>=1.2.3 ; extra == 'all'
+  - pydotplus ; extra == 'all'
+  - pytest ; extra == 'all'
+  - pytest-cov ; extra == 'all'
+  - pytest-env ; extra == 'all'
+  - pytest-xdist ; extra == 'all'
+  - sphinx ; extra == 'all'
+  - sphinx-click ; extra == 'all'
+  - sphinx-multiversion ; extra == 'all'
+  - sphinx-rtd-theme>=0.4.3 ; extra == 'all'
+  - sphinxcontrib-apidoc ; extra == 'all'
+  - datalad>=1.0.0 ; extra == 'datalad'
+  - ipython ; extra == 'doc'
+  - nbsphinx ; extra == 'doc'
+  - packaging ; extra == 'doc'
+  - pydot>=1.2.3 ; extra == 'doc'
+  - pydotplus ; extra == 'doc'
+  - sphinx ; extra == 'doc'
+  - sphinx-click ; extra == 'doc'
+  - sphinx-multiversion ; extra == 'doc'
+  - sphinx-rtd-theme>=0.4.3 ; extra == 'doc'
+  - sphinxcontrib-apidoc ; extra == 'doc'
+  - ipython ; extra == 'docs'
+  - nbsphinx ; extra == 'docs'
+  - packaging ; extra == 'docs'
+  - pydot>=1.2.3 ; extra == 'docs'
+  - pydotplus ; extra == 'docs'
+  - sphinx ; extra == 'docs'
+  - sphinx-click ; extra == 'docs'
+  - sphinx-multiversion ; extra == 'docs'
+  - sphinx-rtd-theme>=0.4.3 ; extra == 'docs'
+  - sphinxcontrib-apidoc ; extra == 'docs'
+  - coverage>=7.10.6 ; extra == 'test'
+  - pytest ; extra == 'test'
+  - pytest-cov ; extra == 'test'
+  - pytest-env ; extra == 'test'
+  - pytest-xdist ; extra == 'test'
+  - coverage>=7.10.6 ; extra == 'tests'
+  - pytest ; extra == 'tests'
+  - pytest-cov ; extra == 'tests'
+  - pytest-env ; extra == 'tests'
+  - pytest-xdist ; extra == 'tests'
+  requires_python: '>=3.13'
 - pypi: https://files.pythonhosted.org/packages/8f/db/d7282caf7ab03af44d5d6fdbaa019b35c7d7f1c90588b839c07cba640d6a/markupsafe-3.0.4-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
   name: markupsafe
   version: 3.0.4
