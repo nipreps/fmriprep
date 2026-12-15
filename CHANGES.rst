@@ -1,5 +1,5 @@
-26.0.0 (TBD)
-============
+26.0.0 (December 15, 2026)
+==========================
 New feature release in the 26.0.x series.
 
 This release includes several significant features.
@@ -8,6 +8,9 @@ Additionally, we are dropping support for Python 3.12 and below, adopting
 `SPEC 0000 <https://scientific-python.org/specs/spec-0000/>`__.
 Users who are installing fMRIPrep from source are encouraged to use
 `pixi <https://pixi.prefix.dev/>`__ to manage their Python environments.
+
+``--level resampling`` now produces confound files, which differ from ``--level full``
+in that they do not contain CompCor components.
 
 Precision imaging and session-wise processing
 ---------------------------------------------
