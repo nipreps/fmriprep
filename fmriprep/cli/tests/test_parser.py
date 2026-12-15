@@ -359,3 +359,26 @@ def test_hmc_flag(tmp_path, minimal_bids, args, expected):
     )
     assert config.workflow.hmc_method == expected
     _reset_config()
+
+
+@pytest.mark.parametrize(
+    ('args', 'expected'),
+    [
+        ([], 'mean-field'),
+        (['--medic-boldref', 'first-field'], 'first-field'),
+    ],
+)
+def test_medic_boldref_flag(tmp_path, minimal_bids, args, expected):
+    parse_args(
+        args=[
+            str(minimal_bids),
+            str(tmp_path / 'out'),
+            'participant',
+            '-w',
+            str(tmp_path / 'work'),
+            '--skip-bids-validation',
+            *args,
+        ]
+    )
+    assert config.workflow.medic_boldref == expected
+    _reset_config()

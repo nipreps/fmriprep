@@ -19,7 +19,7 @@ jobs:
       actions: read # find and download the patch artifact
       pull-requests: read # look up the PR head
     steps:
-      - uses: nipreps/pixi-lock-action/push@f061ec3eb4b7246894ce4e5c3e37237cb0c9f445 # 1.0.0
+      - uses: nipreps/pixi-lock-action/push@8cf286e50ea910864a8b97d6e79afb5c51eed859 # 1.1.0
         id: find
         with:
           bot-name: nipreps[bot]

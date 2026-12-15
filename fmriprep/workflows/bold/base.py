@@ -35,12 +35,18 @@ from niworkflows.utils.connections import listify
 
 from ... import config
 from ...interfaces import DerivativesDataSink
+from ...interfaces.confounds import MergeConfounds
 from ...utils.bids import dismiss_echo
 from ...utils.misc import estimate_bold_mem_usage
 
 # BOLD workflows
 from .apply import init_bold_volumetric_resample_wf
-from .confounds import init_bold_confs_wf, init_carpetplot_wf
+from .confounds import (
+    init_bold_compcor_wf,
+    init_bold_confound_masks_wf,
+    init_bold_confs_wf,
+    init_carpetplot_wf,
+)
 from .fit import init_bold_native_wf
 from .outputs import (
     init_ds_bold_native_wf,
@@ -55,6 +61,7 @@ def init_bold_apply_wf(
     *,
     bold_series: list[str],
     fieldmap_id: str | None = None,
+    dynamic_fieldmap: bool = False,
     jacobian: bool = False,
     name: str = 'bold_apply_wf',
 ) -> pe.Workflow:
@@ -84,6 +91,9 @@ def init_bold_apply_wf(
     fieldmap_id
         ID of the fieldmap to use to correct this BOLD series. If :obj:`None`,
         no correction will be applied.
+    dynamic_fieldmap
+        Whether the fieldmap is a per-volume 4D field on the grid of the BOLD
+        series, rather than B-spline coefficients.
 
     Inputs
     ------
@@ -158,7 +168,9 @@ def init_bold_apply_wf(
     * :func:`~fmriprep.workflows.bold.resampling.init_bold_surf_wf`
     * :func:`~fmriprep.workflows.bold.resampling.init_bold_fsLR_resampling_wf`
     * :func:`~fmriprep.workflows.bold.resampling.init_bold_grayords_wf`
+    * :func:`~fmriprep.workflows.bold.confounds.init_bold_confound_masks_wf`
     * :func:`~fmriprep.workflows.bold.confounds.init_bold_confs_wf`
+    * :func:`~fmriprep.workflows.bold.confounds.init_bold_compcor_wf`
     * :func:`~fmriprep.workflows.bold.confounds.init_carpetplot_wf`
 
     """
@@ -213,6 +225,7 @@ configured with cubic B-spline interpolation.
                 'cortex_mask',
                 'anat_ribbon',
                 # Fieldmap registration
+                'fmap',
                 'fmap_ref',
                 'fmap_coeff',
                 # Volumetric templates
@@ -242,27 +255,88 @@ configured with cubic B-spline interpolation.
     #
     # Resampling outputs workflow:
     #   - Resample to native
+    #   - Generate cheap confounds
     #   - Save native outputs/echos only if requested
     #
 
     bold_native_wf = init_bold_native_wf(
         bold_series=bold_series,
         fieldmap_id=fieldmap_id,
+        dynamic_fieldmap=dynamic_fieldmap,
         jacobian=jacobian,
         omp_nthreads=omp_nthreads,
     )
+    bold_confound_masks_wf = init_bold_confound_masks_wf(
+        mem_gb=mem_gb['largemem'],
+        # sMRIPrep always uses FAST for TPMs
+        freesurfer=False,
+        name='bold_confound_masks_wf',
+    )
+    bold_confounds_wf = init_bold_confs_wf(
+        mem_gb=mem_gb['largemem'],
+        metadata=all_metadata[0],
+        regressors_fd_th=config.workflow.regressors_fd_th,
+        regressors_dvars_th=config.workflow.regressors_dvars_th,
+        hmc_method=config.workflow.hmc_method,
+        name='bold_confounds_wf',
+    )
+
+    merge_confounds = pe.Node(
+        MergeConfounds(2),
+        name='merge_confounds',
+        run_without_submitting=True,
+    )
+
+    ds_confounds = pe.Node(
+        DerivativesDataSink(
+            base_directory=fmriprep_dir,
+            desc='confounds',
+            suffix='timeseries',
+            dismiss_entities=dismiss_echo(),
+        ),
+        name='ds_confounds',
+        run_without_submitting=True,
+        mem_gb=config.DEFAULT_MEMORY_MIN_GB,
+    )
+    ds_confounds.inputs.source_file = bold_file
 
     workflow.connect([
         (inputnode, bold_native_wf, [
-            ('fmap_ref', 'inputnode.fmap_ref'),
-            ('fmap_coeff', 'inputnode.fmap_coeff'),
-            ('run_boldref', 'inputnode.run_boldref'),
-            ('run_mask', 'inputnode.run_mask'),
-            ('motion_xfm', 'inputnode.motion_xfm'),
-            ('run2fmap_xfm', 'inputnode.run2fmap_xfm'),
-            ('dummy_scans', 'inputnode.dummy_scans'),
+            (field, f'inputnode.{field}')
+            for field in (
+                'fmap', 'fmap_ref', 'fmap_coeff', 'run_boldref', 'run_mask',
+                'motion_xfm', 'run2fmap_xfm', 'dummy_scans'
+            )
+        ]),
+        (inputnode, bold_confound_masks_wf, [
+            (field, f'inputnode.{field}') for field in ('t1w_tpms', 't1w_mask', 'run_mask', 'run2anat_xfm')
+        ]),
+        (inputnode, bold_confounds_wf, [
+            ('dummy_scans', 'inputnode.skip_vols'),
+            *((field, f'inputnode.{field}') for field in ('run_mask', 'hmc_boldref', 'motion_xfm')),
+        ]),
+        (bold_native_wf, bold_confound_masks_wf, [
+            ('outputnode.bold_native', 'inputnode.bold'),
+        ]),
+        (bold_native_wf, bold_confounds_wf, [
+            ('outputnode.bold_native', 'inputnode.bold'),
+        ]),
+        (bold_confound_masks_wf, bold_confounds_wf, [
+            (f'outputnode.{roi}_mask', f'inputnode.{roi}_mask') for roi in ('csf', 'wm', 'csf_wm')
+        ]),
+        (bold_confounds_wf, merge_confounds, [
+            ('outputnode.confounds_file', 'in1'),
+            ('outputnode.confounds_metadata', 'metadata1'),
+        ]),
+        (merge_confounds, ds_confounds, [
+            ('out_file', 'in_file'),
+            ('out_metadata', 'meta_dict'),
         ]),
     ])  # fmt:skip
+
+    # Outputs cite the fieldmap itself as a source when it is dynamic (MEDIC),
+    # as there is no run-to-fieldmap transform
+    fmap_source = 'fmap' if dynamic_fieldmap else 'run2fmap_xfm'
 
     # TODO (MG): Pare down space names
     run_out = bool(nonstd_spaces.intersection(('func', 'run', 'bold', 'boldref', 'sbref')))
@@ -284,7 +358,7 @@ configured with cubic B-spline interpolation.
         workflow.connect([
             (inputnode, ds_bold_native_wf, [
                 ('motion_xfm', 'inputnode.motion_xfm'),
-                ('run2fmap_xfm', 'inputnode.run2fmap_xfm'),
+                (fmap_source, 'inputnode.run2fmap_xfm'),
             ]),
             (bold_native_wf, ds_bold_native_wf, [
                 ('outputnode.bold_native', 'inputnode.bold'),
@@ -343,11 +417,19 @@ configured with cubic B-spline interpolation.
     )
     merge_bold_sources.inputs.in1 = bold_series
 
+    # Calculate compcor components
+    bold_compcor_wf = init_bold_compcor_wf(
+        mem_gb=mem_gb['largemem'],
+        metadata=all_metadata[0],
+        regressors_all_comps=config.workflow.regressors_all_comps,
+    )
+
     # Resample to anatomical space
     bold_anat_wf = init_bold_volumetric_resample_wf(
         metadata=all_metadata[0],
         fallback_total_readout_time=config.workflow.fallback_total_readout_time,
         fieldmap_id=fieldmap_id if not multiecho else None,
+        dynamic_fieldmap=dynamic_fieldmap,
         omp_nthreads=omp_nthreads,
         mem_gb=mem_gb,
         jacobian=jacobian,
@@ -357,9 +439,26 @@ configured with cubic B-spline interpolation.
 
     workflow.connect([
         (inputnode, merge_bold_sources, [('template_boldref', 'in2')]),
+        # CompCor
+        (inputnode, bold_compcor_wf, [
+            ('run_mask', 'inputnode.run_mask'),
+            ('dummy_scans', 'inputnode.skip_vols'),
+        ]),
+        (bold_native_wf, bold_compcor_wf, [
+            ('outputnode.bold_native', 'inputnode.bold'),
+        ]),
+        (bold_confound_masks_wf, bold_compcor_wf, [
+            (f'outputnode.{roi}_mask', f'inputnode.{roi}_mask') for roi in ('csf', 'wm', 'csf_wm', 'crown')
+        ]),
+        (bold_compcor_wf, merge_confounds, [
+            ('outputnode.confounds_file', 'in2'),
+            ('outputnode.confounds_metadata', 'metadata2'),
+        ]),
+        # Anat
         (inputnode, bold_anat_wf, [
             ('t1w_preproc', 'inputnode.target_ref_file'),
             ('t1w_mask', 'inputnode.target_mask'),
+            ('fmap', 'inputnode.fmap'),
             ('fmap_ref', 'inputnode.fmap_ref'),
             ('fmap_coeff', 'inputnode.fmap_coeff'),
             ('run_boldref', 'inputnode.run_boldref'),
@@ -391,7 +490,7 @@ configured with cubic B-spline interpolation.
                 ('run_boldref', 'inputnode.run_boldref'),
                 ('template2anat_xfm', 'inputnode.template2anat_xfm'),
                 ('motion_xfm', 'inputnode.motion_xfm'),
-                ('run2fmap_xfm', 'inputnode.run2fmap_xfm'),
+                (fmap_source, 'inputnode.run2fmap_xfm'),
                 ('run2template_xfm', 'inputnode.run2template_xfm'),
             ]),
             (bold_native_wf, ds_bold_t1_wf, [('outputnode.t2star_map', 'inputnode.t2star')]),
@@ -408,7 +507,9 @@ configured with cubic B-spline interpolation.
         #  * Resampling parcellations
         bold_std_wf = init_bold_volumetric_resample_wf(
             metadata=all_metadata[0],
+            fallback_total_readout_time=config.workflow.fallback_total_readout_time,
             fieldmap_id=fieldmap_id if not multiecho else None,
+            dynamic_fieldmap=dynamic_fieldmap,
             omp_nthreads=omp_nthreads,
             mem_gb=mem_gb,
             jacobian=jacobian,
@@ -429,6 +530,7 @@ configured with cubic B-spline interpolation.
                 ('std_mask', 'inputnode.target_mask'),
                 ('anat2std_xfm', 'inputnode.anat2std_xfm'),
                 ('std_resolution', 'inputnode.resolution'),
+                ('fmap', 'inputnode.fmap'),
                 ('fmap_ref', 'inputnode.fmap_ref'),
                 ('fmap_coeff', 'inputnode.fmap_coeff'),
                 ('run_boldref', 'inputnode.run_boldref'),
@@ -449,7 +551,7 @@ configured with cubic B-spline interpolation.
                 ('run_boldref', 'inputnode.run_boldref'),
                 ('template2anat_xfm', 'inputnode.template2anat_xfm'),
                 ('motion_xfm', 'inputnode.motion_xfm'),
-                ('run2fmap_xfm', 'inputnode.run2fmap_xfm'),
+                (fmap_source, 'inputnode.run2fmap_xfm'),
                 ('run2template_xfm', 'inputnode.run2template_xfm'),
             ]),
             (bold_native_wf, ds_bold_std_wf, [('outputnode.t2star_map', 'inputnode.t2star')]),
@@ -542,7 +644,9 @@ Non-gridded (surface) resamplings were performed using `mri_vol2surf`
 
         bold_MNI6_wf = init_bold_volumetric_resample_wf(
             metadata=all_metadata[0],
+            fallback_total_readout_time=config.workflow.fallback_total_readout_time,
             fieldmap_id=fieldmap_id if not multiecho else None,
+            dynamic_fieldmap=dynamic_fieldmap,
             omp_nthreads=omp_nthreads,
             mem_gb=mem_gb,
             jacobian=jacobian,
@@ -590,6 +694,7 @@ Non-gridded (surface) resamplings were performed using `mri_vol2surf`
                 ('mni6_mask', 'inputnode.target_ref_file'),
                 ('mni6_mask', 'inputnode.target_mask'),
                 ('anat2mni6_xfm', 'inputnode.anat2std_xfm'),
+                ('fmap', 'inputnode.fmap'),
                 ('fmap_ref', 'inputnode.fmap_ref'),
                 ('fmap_coeff', 'inputnode.fmap_coeff'),
                 ('run_boldref', 'inputnode.run_boldref'),
@@ -726,49 +831,6 @@ Non-gridded (surface) resamplings were performed using `mri_vol2surf`
                     ]),
                 ])  # fmt:skip
 
-    bold_confounds_wf = init_bold_confs_wf(
-        mem_gb=mem_gb['largemem'],
-        metadata=all_metadata[0],
-        freesurfer=False,  # sMRIPrep always uses FAST for TPMs
-        regressors_all_comps=config.workflow.regressors_all_comps,
-        regressors_fd_th=config.workflow.regressors_fd_th,
-        regressors_dvars_th=config.workflow.regressors_dvars_th,
-        hmc_method=config.workflow.hmc_method,
-        name='bold_confounds_wf',
-    )
-
-    ds_confounds = pe.Node(
-        DerivativesDataSink(
-            base_directory=fmriprep_dir,
-            desc='confounds',
-            suffix='timeseries',
-            dismiss_entities=dismiss_echo(),
-        ),
-        name='ds_confounds',
-        run_without_submitting=True,
-        mem_gb=config.DEFAULT_MEMORY_MIN_GB,
-    )
-    ds_confounds.inputs.source_file = bold_file
-
-    workflow.connect([
-        (inputnode, bold_confounds_wf, [
-            ('t1w_tpms', 'inputnode.t1w_tpms'),
-            ('t1w_mask', 'inputnode.t1w_mask'),
-            ('run_mask', 'inputnode.run_mask'),
-            ('hmc_boldref', 'inputnode.hmc_boldref'),
-            ('motion_xfm', 'inputnode.motion_xfm'),
-            ('run2anat_xfm', 'inputnode.run2anat_xfm'),
-            ('dummy_scans', 'inputnode.skip_vols'),
-        ]),
-        (bold_native_wf, bold_confounds_wf, [
-            ('outputnode.bold_native', 'inputnode.bold'),
-        ]),
-        (bold_confounds_wf, ds_confounds, [
-            ('outputnode.confounds_file', 'in_file'),
-            ('outputnode.confounds_metadata', 'meta_dict'),
-        ]),
-    ])  # fmt:skip
-
     if spaces.get_spaces(nonstandard=False, dim=(3,)):
         carpetplot_wf = init_carpetplot_wf(
             mem_gb=mem_gb['resampled'],
@@ -782,9 +844,6 @@ Non-gridded (surface) resamplings were performed using `mri_vol2surf`
                 bold_grayords_wf, 'outputnode.cifti_bold', carpetplot_wf, 'inputnode.cifti_bold',
             )  # fmt:skip
 
-        def _last(inlist):
-            return inlist[-1]
-
         workflow.connect([
             (inputnode, carpetplot_wf, [
                 ('mni2009c2anat_xfm', 'inputnode.std2anat_xfm'),
@@ -795,10 +854,12 @@ Non-gridded (surface) resamplings were performed using `mri_vol2surf`
             (bold_native_wf, carpetplot_wf, [
                 ('outputnode.bold_native', 'inputnode.bold'),
             ]),
-            (bold_confounds_wf, carpetplot_wf, [
-                ('outputnode.confounds_file', 'inputnode.confounds_file'),
+            (bold_confound_masks_wf, carpetplot_wf, [
                 ('outputnode.crown_mask', 'inputnode.crown_mask'),
-                (('outputnode.acompcor_masks', _last), 'inputnode.acompcor_mask'),
+                ('outputnode.csf_wm_mask', 'inputnode.acompcor_mask'),
+            ]),
+            (merge_confounds, carpetplot_wf, [
+                ('out_file', 'inputnode.confounds_file'),
             ]),
         ])  # fmt:skip
 

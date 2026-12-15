@@ -17,7 +17,7 @@ jobs:
   check-lockfile:
     runs-on: ubuntu-slim
     steps:
-      - uses: nipreps/pixi-lock-action/check@f061ec3eb4b7246894ce4e5c3e37237cb0c9f445 # 1.0.0
+      - uses: nipreps/pixi-lock-action/check@8cf286e50ea910864a8b97d6e79afb5c51eed859 # 1.1.0
         with:
           bot-name: nipreps[bot]
           bot-email: bot@nipreps.org

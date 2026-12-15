@@ -89,11 +89,15 @@ def init_bold_t2s_wf(
     from niworkflows.interfaces.morphology import BinaryDilation
 
     workflow = Workflow(name=name)
-    if config.workflow.me_t2s_fit_method == 'curvefit':
+    fittype = config.workflow.me_t2s_fit_method
+    if fittype == 'curvefit':
         fit_str = (
-            'nonlinear regression. '
-            'The T2<sup>★</sup>/S<sub>0</sub> estimates from a log-linear regression fit '
-            'were used for initial values'
+            'nonlinear regression, using T2<sup>★</sup>/S<sub>0</sub> estimates from a '
+            'log-linear regression fit as initial values. '
+            'In voxels where the nonlinear fit failed, the fit was repeated with initial values '
+            'taken from the nearest voxel (in physical space) with a successful fit, and voxels '
+            'in which this second fit also failed were assigned the '
+            'T2<sup>★</sup>/S<sub>0</sub> estimates of that nearest successfully fit voxel'
         )
     else:
         fit_str = 'log-linear regression'
@@ -119,7 +123,7 @@ The optimally combined time series was carried forward as the *preprocessed BOLD
     dilate_mask = pe.Node(BinaryDilation(radius=2), name='dilate_mask')
 
     t2smap_node = pe.Node(
-        T2SMap(echo_times=list(echo_times), fittype=config.workflow.me_t2s_fit_method),
+        T2SMap(echo_times=list(echo_times), fittype=fittype, interpolate_failing_voxels=True),
         name='t2smap_node',
         mem_gb=2.5 * mem_gb * len(echo_times),
     )

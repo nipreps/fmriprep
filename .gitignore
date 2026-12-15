@@ -86,3 +86,6 @@ _version.py
 !.pixi/config.toml
 
 line-contributors.txt
+
+# macOS
+.DS_Store

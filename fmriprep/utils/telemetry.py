@@ -31,7 +31,7 @@ from niworkflows.utils.misc import read_crashfile
 from .. import __version__, config
 
 sentry_sdk = optional_package('sentry_sdk')[0]
-migas = optional_package('migas')[0]
+migas, have_migas, _ = optional_package('migas')
 
 CHUNK_SIZE = 16384
 # Group common events with pre specified fingerprints
@@ -77,16 +77,15 @@ def sentry_setup():
         environment=environment,
         before_send=before_send,
     )
-    with sentry_sdk.configure_scope() as scope:
-        for k, v in config.get(flat=True).items():
-            scope.set_tag(k, v)
+    for k, v in config.get(flat=True).items():
+        sentry_sdk.set_tag(k, v)
 
 
 def process_crashfile(crashfile):
     """Parse the contents of a crashfile and submit sentry messages."""
     crash_info = read_crashfile(str(crashfile))
-    with sentry_sdk.push_scope() as scope:
-        scope.level = 'fatal'
+    with sentry_sdk.new_scope() as scope:
+        scope.set_level('fatal')
 
         # Extract node name
         node_name = crash_info.pop('node').split('.')[-1]
@@ -186,31 +185,25 @@ def _chunks(string, length=CHUNK_SIZE):
     return [string[i : i + length] for i in range(0, len(string), length)]
 
 
-def setup_migas(init_ping: bool = True, exit_ping: bool = True) -> None:
+def setup_migas(init_ping: bool = True):
     """
-    Prepare the migas python client to communicate with a migas server.
-    If ``init_ping`` is ``True``, send an initial breadcrumb.
+    Prepare the migas python client to communicate with a migas server, and track this run.
+
+    If ``init_ping`` is ``True``, send an initial breadcrumb. Returns the tracker, which reports
+    the exit status when used as a context manager around the run, or on termination by signal.
+    If migas is not installed, returns a no-op context manager.
     """
+    if not have_migas:
+        from contextlib import nullcontext
+
+        return nullcontext()
+
     # generate session UUID from generated run UUID
     session_id = None
     if config.execution.run_uuid:
         session_id = config.execution.run_uuid.split('_', 1)[-1]
 
     migas.setup(session_id=session_id)
-    if init_ping:
-        send_crumb(status='R', status_desc='workflow start')
-    if exit_ping:
-        from migas.error.nipype import node_execution_error
-
-        migas.track_exit(
-            'nipreps/fmriprep',
-            __version__,
-            {'NodeExecutionError': node_execution_error},
-        )
-
-
-def send_crumb(**kwargs) -> dict:
-    """
-    Communicate with the migas telemetry server. This requires `migas.setup()` to be called.
-    """
-    return migas.add_breadcrumb('nipreps/fmriprep', __version__, **kwargs)
+    return migas.track(
+        'nipreps/fmriprep', __version__, error_handlers='nipype', init_ping=init_ping
+    )

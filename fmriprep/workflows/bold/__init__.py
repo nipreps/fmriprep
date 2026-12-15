@@ -16,7 +16,11 @@ Pre-processing fMRI - BOLD signal workflows
 
 """
 
-from .confounds import init_bold_confs_wf
+from .confounds import (
+    init_bold_compcor_wf,
+    init_bold_confound_masks_wf,
+    init_bold_confs_wf,
+)
 from .hmc import init_bold_hmc_wf
 from .registration import init_bold_reg_wf
 from .resampling import init_bold_surf_wf
@@ -24,6 +28,8 @@ from .stc import init_bold_stc_wf
 from .t2s import init_bold_t2s_wf
 
 __all__ = [
+    'init_bold_compcor_wf',
+    'init_bold_confound_masks_wf',
     'init_bold_confs_wf',
     'init_bold_hmc_wf',
     'init_bold_reg_wf',
