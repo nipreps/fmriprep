@@ -443,7 +443,8 @@ have been moved into their own code base called SDCFlows.
 No action is required by users, as this module is included in *fMRIPrep*.
 
 Details about the BIDS specification for field maps can be found at
-<https://bids-specification.readthedocs.io/en/stable/04-modality-specific-files/01-magnetic-resonance-imaging-data.html#types-of-fieldmaps>
+`Magnetic Resonance Imaging - Fieldmap Data - B<sub>0</sub> fieldmaps
+<https://bids-specification.readthedocs.io/en/stable/modality-specific-files/magnetic-resonance-imaging-data.html#b0-fieldmaps>`__.
 
 **NOTE** SDCFlows prefers ``B0FieldIdentifier``/``B0FieldSource`` and will use that
 to the exclusion of ``IntendedFor``, if it is present anywhere in the dataset.
