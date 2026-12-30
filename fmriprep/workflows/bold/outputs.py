@@ -670,10 +670,12 @@ def init_ds_bold_native_wf(
     bold_output: bool,
     echo_output: bool,
     all_metadata: list[dict],
+    mem_gb: dict[str, float] | None = None,
     name='ds_bold_native_wf',
 ) -> pe.Workflow:
     metadata = all_metadata[0]
     timing_parameters = prepare_timing_parameters(metadata)
+    bold_mem_gb = mem_gb['filesize'] if mem_gb is not None else DEFAULT_MEMORY_MIN_GB
 
     workflow = pe.Workflow(name=name)
     inputnode = pe.Node(
@@ -720,7 +722,7 @@ def init_ds_bold_native_wf(
                 **timing_parameters,
             ),
             name='ds_bold',
-            mem_gb=DEFAULT_MEMORY_MIN_GB,
+            mem_gb=bold_mem_gb,
         )
         workflow.connect([
             (inputnode, ds_bold, [
@@ -789,9 +791,11 @@ def init_ds_volumes_wf(
     output_dir: str,
     multiecho: bool,
     metadata: list[dict],
+    mem_gb: dict[str, float] | None = None,
     name='ds_volumes_wf',
 ) -> pe.Workflow:
     timing_parameters = prepare_timing_parameters(metadata)
+    bold_mem_gb = mem_gb['resampled'] if mem_gb is not None else DEFAULT_MEMORY_MIN_GB
 
     workflow = pe.Workflow(name=name)
     inputnode = pe.Node(
@@ -843,7 +847,7 @@ def init_ds_volumes_wf(
             **timing_parameters,
         ),
         name='ds_bold',
-        mem_gb=DEFAULT_MEMORY_MIN_GB,
+        mem_gb=bold_mem_gb,
     )
     workflow.connect([
         (inputnode, sources, [
