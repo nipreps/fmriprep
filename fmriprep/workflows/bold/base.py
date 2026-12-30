@@ -352,6 +352,7 @@ configured with cubic B-spline interpolation.
             echo_output=echos_out,
             multiecho=multiecho,
             all_metadata=all_metadata,
+            mem_gb=mem_gb,
         )
         ds_bold_native_wf.inputs.inputnode.source_files = bold_series
 
@@ -480,6 +481,7 @@ configured with cubic B-spline interpolation.
             output_dir=fmriprep_dir,
             multiecho=multiecho,
             metadata=all_metadata[0],
+            mem_gb=mem_gb,
             name='ds_bold_t1_wf',
         )
         ds_bold_t1_wf.inputs.inputnode.space = 'T1w'
@@ -521,6 +523,7 @@ configured with cubic B-spline interpolation.
             output_dir=fmriprep_dir,
             multiecho=multiecho,
             metadata=all_metadata[0],
+            mem_gb=mem_gb,
             name='ds_bold_std_wf',
         )
 

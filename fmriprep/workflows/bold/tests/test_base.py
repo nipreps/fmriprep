@@ -9,6 +9,7 @@ from niworkflows.utils.testing import generate_bids_skeleton
 
 from .... import config
 from ....interfaces.confounds import AFNIMotionParams
+from ....utils.misc import estimate_bold_mem_usage
 from ...tests import mock_config
 from ...tests.layouts import get_layout
 from ..base import init_bold_apply_wf
@@ -177,3 +178,36 @@ def test_bold_apply_dynamic_sources(bids_root, monkeypatch, fieldmap_id, dynamic
         assert edges(name) == ({source} if dynamic_fieldmap else {xfm})
     for name in ('bold_anat_wf', 'bold_std_wf', 'bold_MNI6_wf'):
         assert edges(name) == {xfm}
+
+
+def test_bold_apply_wf_ds_bold_mem_gb(bids_root, monkeypatch):
+    """Worker-pool ds_bold datasinks declare memory estimates matching the BOLD series."""
+    img = nb.Nifti1Image(np.zeros((32, 32, 32, 200), dtype=np.uint8), np.eye(4))
+    bold_series = [str(bids_root / 'sub-01' / 'func' / 'sub-01_task-rest_run-1_bold.nii.gz')]
+    img.to_filename(bold_series[0])
+    img.to_filename(bids_root / 'sub-01' / 'func' / 'sub-01_task-rest_run-1_sbref.nii.gz')
+    estimate_bold_mem_usage.cache_clear()
+    _, expected_mem_gb = estimate_bold_mem_usage(bold_series[0])
+    assert expected_mem_gb['filesize'] > config.DEFAULT_MEMORY_MIN_GB
+
+    with mock_config(bids_dir=bids_root):
+        monkeypatch.setattr(config.workflow, 'level', 'full')
+        monkeypatch.setattr(config.execution, 'output_spaces', 'func T1w MNI152NLin2009cAsym')
+        config.init_spaces()
+        wf = init_bold_apply_wf(bold_series=bold_series)
+
+    assert wf.get_node('ds_bold_native_wf.ds_bold').mem_gb == pytest.approx(
+        expected_mem_gb['filesize']
+    )
+    assert wf.get_node('ds_bold_t1_wf.ds_bold').mem_gb == pytest.approx(
+        expected_mem_gb['resampled']
+    )
+    assert wf.get_node('ds_bold_std_wf.ds_bold').mem_gb == pytest.approx(
+        expected_mem_gb['resampled']
+    )
+    assert wf.get_node('ds_bold_t1_wf.ds_bold').mem_gb == pytest.approx(
+        wf.get_node('bold_anat_wf.resample').mem_gb
+    )
+    assert wf.get_node('ds_bold_std_wf.ds_bold').mem_gb == pytest.approx(
+        wf.get_node('bold_std_wf.resample').mem_gb
+    )
