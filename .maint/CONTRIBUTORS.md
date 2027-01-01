@@ -63,6 +63,7 @@ Before every release, unlisted contributors will be invited again to add their n
 | Smith             | Robert E.    |  | 0000-0003-3636-4642 | Florey Institute of Neuroscience and Mental Health                                                                                           |
 | Sneve             | Markus H.    |  | 0000-0001-7644-7915 | Center for Lifespan Changes in Brain and Cognition, University of Oslo                                                                       |
 | Stojić            | Hrvoje       |  | 0000-0002-9699-9052 | Max Planck UCL Centre for Computational Psychiatry and Ageing Research, University College London                                            |
+| Su                | Chen-Yang    | @chenyangsu | 0000-0001-6071-4660 | Stanford University                                                                                                                          |
 | Thompson          | William H.   |  | 0000-0002-0533-6035 | Department of Psychology, Stanford University                                                                                                |
 | Tooley            | Ursula A.    |  | 0000-0001-6377-3885 | Department of Neuroscience, University of Pennsylvania, PA, USA                                                                              |
 | Urchs             | Sebastian    |  | 0000-0001-5504-8579 | Montreal Neurological Institute, McGill University                                                                                           |
