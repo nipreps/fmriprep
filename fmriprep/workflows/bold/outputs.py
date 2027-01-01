@@ -99,6 +99,20 @@ def prepare_timing_parameters(metadata: dict):
     >>> with mock.patch("fmriprep.config.workflow.ignore", []):
     ...     prepare_timing_parameters(dict(RepetitionTime=2, SliceTiming=[0.0]))
     {'RepetitionTime': 2, 'SliceTimingCorrected': False}
+
+    Multiband acquisitions have duplicate slice times for simultaneously acquired slices;
+    TA is derived from the unique slice-group onset times:
+
+    >>> with mock.patch("fmriprep.config.workflow.ignore", []):
+    ...     prepare_timing_parameters(
+    ...         dict(RepetitionTime=0.8, SliceTiming=[0.0, 0.2, 0.4, 0.6, 0.0, 0.2, 0.4, 0.6])
+    ...     )
+    {'RepetitionTime': 0.8, 'SliceTimingCorrected': True, 'StartTime': 0.3}
+    >>> with mock.patch("fmriprep.config.workflow.ignore", []):
+    ...     prepare_timing_parameters(
+    ...         dict(RepetitionTime=2, SliceTiming=[0.0, 0.2, 0.4, 0.6, 0.0, 0.2, 0.4, 0.6])
+    ...     )
+    {'RepetitionTime': 2, 'SliceTimingCorrected': True, 'DelayTime': 1.2, 'StartTime': 0.3}
     """
     timing_parameters = {
         key: metadata[key]
@@ -119,16 +133,17 @@ def prepare_timing_parameters(metadata: dict):
     timing_parameters['SliceTimingCorrected'] = run_stc
 
     if len(slice_timing) > 1:
-        st = sorted(slice_timing)
-        TA = st[-1] + (st[1] - st[0])  # Final slice onset + slice duration
-        # For constant TR paradigms, use DelayTime
-        if 'RepetitionTime' in timing_parameters:
-            TR = timing_parameters['RepetitionTime']
-            if not np.isclose(TR, TA) and TA < TR:
-                timing_parameters['DelayTime'] = TR - TA
-        # For variable TR paradigms, use AcquisitionDuration
-        elif 'VolumeTiming' in timing_parameters:
-            timing_parameters['AcquisitionDuration'] = TA
+        st = sorted(set(slice_timing))
+        if len(st) > 1:
+            TA = st[-1] + (st[1] - st[0])  # Final slice onset + slice-group duration
+            # For constant TR paradigms, use DelayTime
+            if 'RepetitionTime' in timing_parameters:
+                TR = timing_parameters['RepetitionTime']
+                if not np.isclose(TR, TA) and TA < TR:
+                    timing_parameters['DelayTime'] = TR - TA
+            # For variable TR paradigms, use AcquisitionDuration
+            elif 'VolumeTiming' in timing_parameters:
+                timing_parameters['AcquisitionDuration'] = TA
 
         if run_stc:
             first, last = st[0], st[-1]
