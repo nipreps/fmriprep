@@ -47,7 +47,7 @@ from niworkflows.interfaces.freesurfer import MedialNaNs
 
 from ... import config
 from ...config import DEFAULT_MEMORY_MIN_GB
-from ...interfaces.bids import BIDSURI
+from ...interfaces.bids import BIDSURI, _surface_reference_metadata
 from ...interfaces.workbench import MetricDilate, MetricMask, MetricResample
 from ...utils.bids import dismiss_echo
 from .outputs import prepare_timing_parameters
@@ -168,6 +168,20 @@ The BOLD time-series were resampled onto the following surfaces
         mem_gb=DEFAULT_MEMORY_MIN_GB,
     )
 
+    def target_surfaces(subjects_dir, target):
+        from pathlib import Path
+
+        surf = Path(subjects_dir) / target / 'surf'
+        return [str(surf / f'{hemi}.white') for hemi in ('lh', 'rh')]
+
+    target_meshes = pe.Node(niu.Function(function=target_surfaces), name='target_meshes')
+    mesh_reference = pe.Node(
+        BIDSURI(
+            numinputs=1, dataset_links=config.execution.dataset_links, out_dir=str(output_dir)
+        ),
+        name='mesh_reference',
+    )
+
     itk2lta = pe.Node(
         ConcatenateXFMs(out_fmt='fs', inverse=True), name='itk2lta', run_without_submitting=True
     )
@@ -201,7 +215,7 @@ The BOLD time-series were resampled onto the following surfaces
             TaskName=metadata.get('TaskName'),
             **timing_parameters,
         ),
-        iterfield=['in_file', 'hemi'],
+        iterfield=['in_file', 'hemi', 'meta_dict'],
         name='ds_bold_surfs',
         run_without_submitting=True,
         mem_gb=DEFAULT_MEMORY_MIN_GB,
@@ -227,6 +241,10 @@ The BOLD time-series were resampled onto the following surfaces
         (itersource, targets, [('target', 'space')]),
         (itk2lta, sampler, [('out_inv', 'reg_file')]),
         (targets, sampler, [('out', 'target_subject')]),
+        (inputnode, target_meshes, [('subjects_dir', 'subjects_dir')]),
+        (targets, target_meshes, [('out', 'target')]),
+        (target_meshes, mesh_reference, [('out', 'in1')]),
+        (mesh_reference, ds_bold_surfs, [(('out', _surface_reference_metadata), 'meta_dict')]),
         (inputnode, ds_bold_surfs, [('source_file', 'source_file')]),
         (inputnode, surfs_sources, [('sources', 'in1')]),
         (surfs_sources, ds_bold_surfs, [('out', 'Sources')]),
@@ -748,7 +766,7 @@ def init_wb_surf_surf_wf(
     )
 
     outputnode = pe.JoinNode(
-        niu.IdentityInterface(fields=['bold_resampled']),
+        niu.IdentityInterface(fields=['bold_resampled', 'template_sphere']),
         name='outputnode',
         joinsource=f'hemisource_surf_surf_{template}_{density}',
     )
@@ -768,14 +786,17 @@ def init_wb_surf_surf_wf(
         run_without_submitting=True,
     )
     select_surfaces.inputs.template_sphere = [
-        str(sphere)
-        for sphere in tf.get(
-            template=template,
-            space=space if space != template else None,
-            density=density,
-            suffix='sphere',
-            extension='.surf.gii',
+        str(
+            tf.get(
+                template=template,
+                space=space if space != template else None,
+                hemi=hemi,
+                density=density,
+                suffix='sphere',
+                extension='.surf.gii',
+            )
         )
+        for hemi in ('L', 'R')
     ]
 
     resample_to_template = pe.Node(
@@ -800,6 +821,7 @@ def init_wb_surf_surf_wf(
             ('midthickness', 'current_area'),
             ('midthickness_resampled', 'new_area'),
         ]),
+        (select_surfaces, outputnode, [('template_sphere', 'template_sphere')]),
         (resample_to_template, outputnode, [
             ('out_file', 'bold_resampled'),
         ]),

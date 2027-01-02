@@ -63,6 +63,30 @@ class BIDSURI(SimpleInterface):
         return runtime
 
 
+def _spatial_reference_uri(uris):
+    """Return a single reference URI, including external file references."""
+    from pathlib import Path
+
+    if len(uris) != 1:
+        raise ValueError('Expected exactly one spatial reference')
+    uri = uris[0]
+    # BIDSURI leaves paths external to the linked datasets as absolute paths.
+    # Convert those to explicit file URIs instead of recording a bare path.
+    return Path(uri).as_uri() if Path(uri).is_absolute() else uri
+
+
+def _surface_reference_metadata(uris):
+    """Make one metadata dictionary for each hemisphere's reference mesh."""
+    from pathlib import Path
+
+    if len(uris) != 2:
+        raise ValueError('Expected left and right hemisphere references')
+    return [
+        {'SpatialReference': Path(uri).as_uri() if Path(uri).is_absolute() else uri}
+        for uri in uris
+    ]
+
+
 class _BIDSSourceFileInputSpec(TraitedSpec):
     bids_info = traits.Dict(
         mandatory=True,

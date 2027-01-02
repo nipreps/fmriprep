@@ -10,6 +10,7 @@ Before every release, unlisted contributors will be invited again to add their n
 | --- | --- | --- | --- | --- |
 | Adebimpe          | Azeez        |  | 0000-0001-9049-0135 | Perelman School of Medicine, University of Pennsylvania, PA, USA                                                                             |
 | Amlien            | Inge K.      |  | 0000-0002-8508-9088 | Center for Lifespan Changes in Brain and Cognition, University of Oslo                                                                       |
+| Bedraoui          | Anas         | @AnasBedr | 0000-0003-4069-5575 | The University of Texas Rio Grande Valley |
 | Bellec            | Pierre       |  | 0000-0002-9111-0699 | SIMEXP Lab, CRIUGM, University of Montréal, Montréal, Canada                                                                                 |
 | Benson            | Noah C.      |  | 0000-0002-2365-8265 | Department of Psychology, New York University                                                                                                |
 | Bhagwat           | Nikhil       |  | 0000-0001-6073-7141 | Montreal Neurological Institute, McGill University                                                                                           |

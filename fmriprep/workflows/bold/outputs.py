@@ -33,7 +33,7 @@ from niworkflows.utils.images import dseg_label
 from fmriprep import config
 from fmriprep.config import DEFAULT_MEMORY_MIN_GB
 from fmriprep.interfaces import DerivativesDataSink
-from fmriprep.interfaces.bids import BIDSURI
+from fmriprep.interfaces.bids import BIDSURI, _spatial_reference_uri
 from fmriprep.utils.bids import dismiss_echo
 
 
@@ -487,6 +487,7 @@ def init_ds_boldref_wf(
             space=space,
             suffix='boldref',
             compress=True,
+            SpatialReference='orig',
             dismiss_entities=dismiss_echo(),
         ),
         name='ds_boldref',
@@ -548,7 +549,7 @@ def init_ds_boldmask_wf(
         (inputnode, ds_boldmask, [
             ('boldmask', 'in_file'),
         ]),
-        (sources, ds_boldmask, [('out', 'Sources')]),
+        (sources, ds_boldmask, [('out', 'Sources'), (('out', _spatial_reference_uri), 'SpatialReference')]),
         (ds_boldmask, outputnode, [('out_file', 'boldmask')]),
     ])  # fmt:skip
 
@@ -680,6 +681,7 @@ def init_ds_bold_native_wf(
         niu.IdentityInterface(
             fields=[
                 'source_files',
+                'run_boldref',
                 'bold',
                 'bold_echos',
                 't2star',
@@ -699,6 +701,13 @@ def init_ds_bold_native_wf(
         ),
         name='sources',
     )
+    reference = pe.Node(
+        BIDSURI(
+            numinputs=1, dataset_links=config.execution.dataset_links, out_dir=str(output_dir)
+        ),
+        name='spatial_reference',
+    )
+    workflow.connect(inputnode, 'run_boldref', reference, 'in1')
     workflow.connect([
         (inputnode, sources, [
             ('source_files', 'in1'),
@@ -727,6 +736,7 @@ def init_ds_bold_native_wf(
                 ('bold', 'in_file'),
             ]),
             (sources, ds_bold, [('out', 'Sources')]),
+            (reference, ds_bold, [(('out', _spatial_reference_uri), 'SpatialReference')]),
         ])  # fmt:skip
 
     if bold_output and multiecho:
@@ -754,6 +764,7 @@ def init_ds_bold_native_wf(
                 ('t2star', 'in_file'),
             ]),
             (sources, ds_t2star, [('out', 'Sources')]),
+            (reference, ds_t2star, [(('out', _spatial_reference_uri), 'SpatialReference')]),
         ])  # fmt:skip
 
     if echo_output:
@@ -777,6 +788,7 @@ def init_ds_bold_native_wf(
             (inputnode, ds_bold_echos, [
                 ('bold_echos', 'in_file'),
             ]),
+            (reference, ds_bold_echos, [(('out', _spatial_reference_uri), 'SpatialReference')]),
         ])  # fmt:skip
 
     return workflow
@@ -828,6 +840,13 @@ def init_ds_volumes_wf(
         ),
         name='sources',
     )
+    reference = pe.Node(
+        BIDSURI(
+            numinputs=1, dataset_links=config.execution.dataset_links, out_dir=str(output_dir)
+        ),
+        name='spatial_reference',
+    )
+    workflow.connect(inputnode, 'template', reference, 'in1')
     run2target = pe.Node(niu.Merge(3), name='run2target')
 
     # BOLD is pre-resampled
@@ -868,6 +887,7 @@ def init_ds_volumes_wf(
             ('resolution', 'resolution'),
         ]),
         (sources, ds_bold, [('out', 'Sources')]),
+        (reference, ds_bold, [(('out', _spatial_reference_uri), 'SpatialReference')]),
     ])  # fmt:skip
 
     resample_ref = pe.Node(
@@ -962,6 +982,9 @@ def init_ds_volumes_wf(
             for datasink in datasinks
         ] + [
             (sources, datasink, [('out', 'Sources')])
+            for datasink in datasinks
+        ] + [
+            (reference, datasink, [(('out', _spatial_reference_uri), 'SpatialReference')])
             for datasink in datasinks
         ] + [
             (resampler, datasink, [('output_image', 'in_file')])

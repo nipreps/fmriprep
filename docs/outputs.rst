@@ -214,6 +214,16 @@ if fMRIPrep runs FreeSurfer, then there is a mutual dependency.
 Functional derivatives
 ~~~~~~~~~~~~~~~~~~~~~~
 Functional derivatives are stored in the ``func/`` subfolder.
+
+The NIfTI and functional GIFTI sidecars record ``SpatialReference`` as a
+single URI for the image or mesh defining their coordinates. Native BOLD
+series and masks refer to the run BOLD reference, while resampled volumes
+refer to the anatomical reference or the TemplateFlow image used to define
+the target space. Surface time series refer to their hemisphere's target
+surface (FreeSurfer white surface or Workbench registration sphere).
+When the reference image itself defines a new individual coordinate space,
+its sidecar uses ``orig``. Files in linked datasets use BIDS URIs; external
+FreeSurfer reference files outside linked datasets use file URIs.
 All derivatives contain ``task-<task_label>`` (mandatory) and ``run-<run_index>`` (optional), and
 these will be indicated with ``[specifiers]``::
 

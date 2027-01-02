@@ -445,6 +445,7 @@ def init_bold_template_coreg_wf(
                 space=coreg_space,
                 suffix='boldref',
                 compress=True,
+                SpatialReference='orig',
                 dismiss_entities=_dismiss,
             ),
             name='ds_boldref_template',

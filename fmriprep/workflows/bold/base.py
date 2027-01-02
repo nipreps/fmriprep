@@ -35,6 +35,7 @@ from niworkflows.utils.connections import listify
 
 from ... import config
 from ...interfaces import DerivativesDataSink
+from ...interfaces.bids import BIDSURI, _spatial_reference_uri, _surface_reference_metadata
 from ...interfaces.confounds import MergeConfounds
 from ...utils.bids import dismiss_echo
 from ...utils.misc import estimate_bold_mem_usage
@@ -358,6 +359,7 @@ configured with cubic B-spline interpolation.
         workflow.connect([
             (inputnode, ds_bold_native_wf, [
                 ('motion_xfm', 'inputnode.motion_xfm'),
+                ('run_boldref', 'inputnode.run_boldref'),
                 (fmap_source, 'inputnode.run2fmap_xfm'),
             ]),
             (bold_native_wf, ds_bold_native_wf, [
@@ -487,6 +489,7 @@ configured with cubic B-spline interpolation.
         workflow.connect([
             (inputnode, ds_bold_t1_wf, [
                 ('run_mask', 'inputnode.run_mask'),
+                ('t1w_preproc', 'inputnode.template'),
                 ('run_boldref', 'inputnode.run_boldref'),
                 ('template2anat_xfm', 'inputnode.template2anat_xfm'),
                 ('motion_xfm', 'inputnode.motion_xfm'),
@@ -580,6 +583,18 @@ configured with cubic B-spline interpolation.
             run_without_submitting=True,
         )
         ds_goodvoxels_mask.inputs.source_file = bold_file
+        goodvoxels_reference = pe.Node(
+            BIDSURI(
+                numinputs=1,
+                dataset_links=config.execution.dataset_links,
+                out_dir=str(fmriprep_dir),
+            ),
+            name='goodvoxels_reference',
+        )
+        workflow.connect([
+            (inputnode, goodvoxels_reference, [('t1w_preproc', 'in1')]),
+            (goodvoxels_reference, ds_goodvoxels_mask, [(('out', _spatial_reference_uri), 'SpatialReference')]),
+        ])  # fmt:skip
 
         workflow.__postdesc__ += """\
 A "goodvoxels" mask was applied during volume-to-surface sampling, excluding
@@ -801,11 +816,19 @@ Non-gridded (surface) resamplings were performed using `mri_vol2surf`
                         extension='.func.gii',
                         **prepare_timing_parameters(all_metadata[0]),
                     ),
-                    iterfield=('in_file', 'hemi'),
+                    iterfield=('in_file', 'hemi', 'meta_dict'),
                     name=f'ds_bold_surf_wb_{template}_{density}',
                     run_without_submitting=True,
                 )
                 ds_bold_surf_wb.inputs.source_file = bold_file
+                surface_reference = pe.Node(
+                    BIDSURI(
+                        numinputs=1,
+                        dataset_links=config.execution.dataset_links,
+                        out_dir=str(fmriprep_dir),
+                    ),
+                    name=f'surface_reference_{template}_{density}',
+                )
 
                 workflow.connect([
                     (inputnode, resample_surfaces_wf, [
@@ -827,7 +850,10 @@ Non-gridded (surface) resamplings were performed using `mri_vol2surf`
                     ]),
                     (wb_surf_surf_wf, ds_bold_surf_wb, [
                         ('outputnode.bold_resampled', 'in_file'),
-                        # TODO: json metadata?
+                    ]),
+                    (wb_surf_surf_wf, surface_reference, [('outputnode.template_sphere', 'in1')]),
+                    (surface_reference, ds_bold_surf_wb, [
+                        (('out', _surface_reference_metadata), 'meta_dict'),
                     ]),
                 ])  # fmt:skip
 
